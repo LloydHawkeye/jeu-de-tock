@@ -1,0 +1,3 @@
+Facultatif : images de cartes intégrées à l'export Godot (prioritaires sur celles du serveur).
+Mêmes noms que pour le web : A.png, 2.png ... 10.png, J.png, Q.png, K.png. Voir CARTES.md.
+Le plus simple reste de les mettre dans web/assets/cards/ : le client Godot les télécharge depuis le serveur.

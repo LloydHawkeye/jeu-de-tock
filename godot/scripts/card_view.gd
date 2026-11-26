@@ -1,0 +1,191 @@
+## Carte à jouer : dessinée par le jeu (pouvoir écrit dessus) ou image personnalisée.
+extends Control
+
+const D = preload("res://scripts/tock_data.gd")
+
+signal pressed(card_id: String)
+
+var card_id := ""
+var texture: Texture2D = null
+var playable := false
+var pickable := false
+var dimmed := false
+var selected := false
+var given := false
+var received := false
+var compact := false
+var outline_color := Color(0, 0, 0, 0)
+var badge_text := ""
+var _hover := false
+
+
+func _init() -> void:
+	custom_minimum_size = Vector2(96, 134)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_entered.connect(_on_enter)
+	mouse_exited.connect(_on_exit)
+
+
+func setup(id: String, tex: Texture2D = null) -> void:
+	card_id = id
+	texture = tex
+	tooltip_text = "%s — %s" % [D.card_name(id), D.power_text(id)] if id != "" else ""
+	queue_redraw()
+
+
+func _on_enter() -> void:
+	_hover = true
+	queue_redraw()
+
+
+func _on_exit() -> void:
+	_hover = false
+	queue_redraw()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		pressed.emit(card_id)
+		accept_event()
+
+
+func _box(bg: Color, radius: float) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_corner_radius_all(int(radius))
+	sb.anti_aliasing = true
+	return sb
+
+
+func _draw() -> void:
+	var w := size.x
+	var h := size.y
+	var lift := 0.0
+	if selected:
+		lift = -16.0
+	elif _hover and (playable or pickable):
+		lift = -7.0
+	elif given:
+		lift = 8.0
+	var rect := Rect2(0, lift, w, h)
+	var radius := w * 0.09
+	if outline_color.a > 0.0:
+		draw_style_box(_box(outline_color, radius + 5), rect.grow(5))
+	if selected:
+		draw_style_box(_box(Color(1, 1, 1), radius + 4), rect.grow(4))
+	elif playable:
+		draw_style_box(_box(D.GOLD, radius + 3), rect.grow(3))
+	var body := _box(Color("#fbf5e8"), radius)
+	body.shadow_color = Color(0, 0, 0, 0.35)
+	body.shadow_size = 5
+	body.shadow_offset = Vector2(0, 3)
+	draw_style_box(body, rect)
+	if card_id == "":
+		return
+	if texture != null:
+		draw_texture_rect(texture, rect, false)
+	else:
+		_draw_face(rect)
+	if dimmed or given:
+		draw_style_box(_box(Color(0.04, 0.09, 0.07, 0.45), radius), rect)
+	if received and not compact:
+		var font := get_theme_default_font()
+		var fs := int(w * 0.11)
+		var bw := w * 0.42
+		var br := Rect2(rect.position.x + w - bw - w * 0.04, rect.position.y + w * 0.04, bw, fs * 1.5)
+		draw_style_box(_box(Color("#3b82f6"), fs), br)
+		draw_string(font, Vector2(br.position.x, br.position.y + fs * 1.1), "reçue", HORIZONTAL_ALIGNMENT_CENTER, bw, fs, Color.WHITE)
+	if badge_text != "":
+		var font2 := get_theme_default_font()
+		var fs2 := int(w * 0.16)
+		var bw2 := w * 0.9
+		var br2 := Rect2(rect.position.x + w * 0.05, rect.position.y - fs2 * 1.7, bw2, fs2 * 1.5)
+		draw_style_box(_box(D.GOLD_LIGHT, fs2), br2)
+		draw_string(font2, Vector2(br2.position.x, br2.position.y + fs2 * 1.12), badge_text, HORIZONTAL_ALIGNMENT_CENTER, bw2, fs2, Color("#3a2a00"))
+
+
+func _draw_face(rect: Rect2) -> void:
+	var font := get_theme_default_font()
+	var w := rect.size.x
+	var h := rect.size.y
+	var o := rect.position
+	var r := D.rank_of(card_id)
+	var s := D.suit_of(card_id)
+	var red := s == "H" or s == "D"
+	var ink := Color("#c3262f") if red else Color("#222222")
+	var p: Dictionary = D.CARD_POWERS.get(r, {})
+	if r == "7":
+		draw_style_box(_box(Color("#ffe8cf"), w * 0.09), rect)
+	# Coins : rang + couleur (haut gauche, et retourné en bas à droite)
+	var corner: String = D.RANK_CORNER.get(r, r)
+	var fc := int(w * 0.16)
+	_draw_corner(o + Vector2(w * 0.05, h * 0.03), corner, s, fc, ink, font)
+	draw_set_transform(o + Vector2(w, h), PI, Vector2.ONE)
+	_draw_corner(Vector2(w * 0.05, h * 0.03), corner, s, fc, ink, font)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# Symbole central
+	if p.get("icon", "") == "swap":
+		_draw_swap(o + Vector2(w * 0.5, h * 0.3), w * 0.24, ink)
+	else:
+		var big: String = p.get("big", r)
+		var fb := int(w * (0.3 if big.length() <= 2 else 0.26))
+		draw_string(font, Vector2(o.x, o.y + h * 0.38), big, HORIZONTAL_ALIGNMENT_CENTER, w, fb, ink)
+	# Pastille (sortie / échange) ou bandeau du 7
+	if p.has("pill"):
+		var fp := int(w * 0.085)
+		var pill: String = p["pill"]
+		var pw := w * 0.58
+		var pr := Rect2(o.x + (w - pw) * 0.5, o.y + h * 0.46, pw, fp * 1.6)
+		draw_style_box(_box(Color("#1f7a4d"), fp), pr)
+		draw_string(font, Vector2(pr.position.x, pr.position.y + fp * 1.18), pill, HORIZONTAL_ALIGNMENT_CENTER, pw, fp, Color.WHITE)
+	if p.has("ribbon"):
+		var fr := int(w * 0.085)
+		draw_set_transform(o + Vector2(w * 0.5, h * 0.52), -0.14, Vector2.ONE)
+		draw_rect(Rect2(-w * 0.5, -fr * 0.85, w, fr * 1.7), Color("#b3261e"))
+		draw_string(font, Vector2(-w * 0.5, fr * 0.38), p["ribbon"], HORIZONTAL_ALIGNMENT_CENTER, w, fr, Color.WHITE)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# Description
+	if not compact:
+		var ft := int(w * 0.092)
+		var text: String = p.get("text", "")
+		if p.has("small"):
+			text += "\n" + str(p["small"])
+		var tw := w * 0.66
+		var block := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, tw, ft)
+		var top := o.y + h * 0.83 - block.y
+		draw_multiline_string(font, Vector2(o.x + (w - tw) * 0.5, top + font.get_ascent(ft)), text, HORIZONTAL_ALIGNMENT_CENTER, tw, ft, -1, Color("#2b2b2b"))
+
+
+func _draw_corner(pos: Vector2, corner: String, suit: String, fs: int, ink: Color, font: Font) -> void:
+	draw_string(font, pos + Vector2(0, fs), corner, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
+	var tw := font.get_string_size(corner, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	_draw_suit(pos + Vector2(tw * 0.5, fs * 1.55), fs * 0.38, suit, ink)
+
+
+## Dessine pique / cœur / carreau / trèfle (sans dépendre d'une police).
+func _draw_suit(c: Vector2, sz: float, suit: String, col: Color) -> void:
+	match suit:
+		"D":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -sz), c + Vector2(sz * 0.72, 0), c + Vector2(0, sz), c + Vector2(-sz * 0.72, 0)]), col)
+		"H":
+			draw_circle(c + Vector2(-sz * 0.45, -sz * 0.25), sz * 0.52, col)
+			draw_circle(c + Vector2(sz * 0.45, -sz * 0.25), sz * 0.52, col)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-sz * 0.96, -sz * 0.05), c + Vector2(sz * 0.96, -sz * 0.05), c + Vector2(0, sz)]), col)
+		"S":
+			draw_circle(c + Vector2(-sz * 0.45, sz * 0.2), sz * 0.5, col)
+			draw_circle(c + Vector2(sz * 0.45, sz * 0.2), sz * 0.5, col)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-sz * 0.94, sz * 0.12), c + Vector2(sz * 0.94, sz * 0.12), c + Vector2(0, -sz)]), col)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, sz * 0.3), c + Vector2(sz * 0.32, sz * 1.05), c + Vector2(-sz * 0.32, sz * 1.05)]), col)
+		_:
+			draw_circle(c + Vector2(0, -sz * 0.45), sz * 0.42, col)
+			draw_circle(c + Vector2(-sz * 0.47, sz * 0.12), sz * 0.42, col)
+			draw_circle(c + Vector2(sz * 0.47, sz * 0.12), sz * 0.42, col)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, sz * 0.1), c + Vector2(sz * 0.3, sz * 1.05), c + Vector2(-sz * 0.3, sz * 1.05)]), col)
+
+
+func _draw_swap(c: Vector2, sz: float, col: Color) -> void:
+	var wl := sz * 0.22
+	draw_line(c + Vector2(-sz, -sz * 0.35), c + Vector2(sz * 0.7, -sz * 0.35), col, wl, true)
+	draw_colored_polygon(PackedVector2Array([c + Vector2(sz, -sz * 0.35), c + Vector2(sz * 0.45, -sz * 0.8), c + Vector2(sz * 0.45, sz * 0.1)]), col)
+	draw_line(c + Vector2(sz, sz * 0.45), c + Vector2(-sz * 0.7, sz * 0.45), col, wl, true)
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-sz, sz * 0.45), c + Vector2(-sz * 0.45, 0.0), c + Vector2(-sz * 0.45, sz * 0.9)]), col)

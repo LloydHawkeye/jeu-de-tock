@@ -1,0 +1,85 @@
+# Règles du Tock — variante « le 7 mange tout »
+
+Ces règles sont celles appliquées par le serveur (`server/src/engine.js`). Les règles du Tock varient d'une famille et d'un fabricant à l'autre. Les choix faits ici sont signalés par 🔧, et deux d'entre eux sont réglables par l'hôte de la partie.
+
+## Matériel et équipes
+
+- **4 joueurs en 2 équipes**, partenaires face à face : **Rouge & Jaune** contre **Bleu & Vert**.
+- Chaque joueur a **4 pions**, qui partent de son **enclos** (la rangée de trous le long du bord, avec la flèche).
+- **Jeu de 52 cartes** sans jokers.
+- Le plateau a la forme d'une étoile : **72 cases** sur la piste, numérotées de 1 à 18 pour chaque joueur.
+  - **Case 18** (colorée) : la **case départ** du joueur.
+  - **Case 16** (la pointe, dans le coin) : le **pieu**, d'où part la **maison** de 4 trous, en diagonale vers le centre.
+  - Les pions tournent dans le sens des aiguilles d'une montre et font tout le tour avant de rentrer.
+
+## But
+
+Être la première équipe à rentrer ses **8 pions** dans les maisons : les 4 du joueur et les 4 de son partenaire.
+
+## Distribution et échange
+
+- Les donnes suivent le cycle **5 cartes, puis 4, puis 4**. Le paquet de 52 est alors épuisé, on le rebat et on recommence. Le donneur change à chaque donne.
+- Au début de chaque donne, chaque joueur **donne une carte face cachée à son partenaire**.
+- Le joueur à gauche du donneur commence ; on joue dans le sens des aiguilles d'une montre.
+
+## Le tour
+
+- On joue **une carte** et on applique son pouvoir.
+- Si au moins une carte est jouable, **on doit jouer**.
+- Si aucune carte n'est jouable, on **défausse une carte** de son choix. 🔧 Option de la table : défausser **toute sa main** et attendre la donne suivante.
+- Quand plus personne n'a de cartes, on passe à la donne suivante.
+
+## Les cartes (ce qui est écrit dessus)
+
+| Carte | Pouvoir |
+|---|---|
+| **As** | Sortir un pion de l'enclos **ou** avancer de 1 |
+| **2, 3, 5, 6, 8, 9, 10** | Avancer d'autant de cases |
+| **4** | **Reculer** de 4 cases |
+| **7** | Avancer de 7, **divisible entre plusieurs pions** (4 + 3, 3 + 2 + 1 + 1…). Le 7 **mange tous les pions sur son passage** |
+| **Valet** | Échanger un de ses pions avec un pion d'une autre couleur |
+| **Dame** | Avancer de 12 |
+| **Roi** | Sortir un pion de l'enclos **ou** avancer de 13 |
+
+### Le 7 (la variante)
+
+- Les 7 pas peuvent être répartis entre plusieurs pions, chacun utilisé une seule fois. Les morceaux se jouent dans l'ordre choisi.
+- Le 7 **doit être joué en entier**. S'il est impossible de faire les 7 pas, la carte n'est pas jouable.
+- Chaque pion qui avance avec le 7 **mange tous les pions des cases qu'il traverse et de sa case d'arrivée**, y compris ceux de son équipe. 🔧 Option de la table : le 7 ne mange que les adversaires qu'il croise, et son arrivée suit alors la règle normale.
+- Un pion protégé (voir plus bas) arrête le 7 : on ne peut pas le franchir.
+- Si le joueur rentre son dernier pion avec une partie du 7, **le reste se joue avec les pions de son partenaire**.
+- À l'écran, on joue le 7 étape par étape : on choisit un pion, puis sa case d'arrivée. Seules les étapes qui permettent de finir le 7 sont proposées, et le bouton « Annuler le 7 » remet tout comme avant tant que le 7 n'est pas terminé.
+
+### Le Roi (différence avec la règle officielle)
+
+Le Roi sort un pion ou avance de 13 comme un déplacement normal. Il saute les autres pions et **ne mange que sur sa case d'arrivée**.
+
+## Déplacements
+
+- On **saute librement** par-dessus les pions, sauf les pions protégés.
+- **Manger** : un pion qui termine son déplacement sur une case occupée renvoie l'occupant dans son enclos, **même s'il s'agit du partenaire**. On ne peut pas s'arrêter sur son propre pion.
+- **Sortir un pion** (As ou Roi) : le pion va sur sa case départ. Un pion d'une autre couleur qui s'y trouve est mangé. Impossible si un de ses propres pions occupe déjà la case départ.
+- **Pion protégé** 🛡 : un pion qui vient de sortir et qui est encore sur sa case départ ne peut être ni mangé, ni dépassé, ni échangé. Il **bloque tout le monde**, même son propriétaire. La protection disparaît dès qu'il bouge, même s'il revient plus tard sur cette case.
+- **Le 4** recule sur la piste. On n'entre jamais dans la maison à reculons, et un pion dans la maison ne recule pas.
+- **Le Valet** échange un de ses pions avec un pion d'une autre couleur (adversaire ou partenaire). Les deux pions doivent être sur la piste, et aucun ne doit être protégé.
+
+## La maison
+
+- On entre dans sa maison depuis son **pieu** (case 16), donc **2 cases avant sa case départ**.
+- Il faut le **compte exact**. Si le déplacement dépasse le fond de la maison, ou s'il faudrait sauter un pion déjà rentré, le pion continue sur la piste et **refait un tour**.
+- Dans la maison, on peut encore avancer, au compte exact et sans sauter de pion.
+- **Astuce classique** : sortir un pion puis **reculer de 4**. Il se retrouve à 2 cases de son pieu, donc tout près de sa maison.
+
+## Jouer pour son partenaire
+
+Quand ses 4 pions sont rentrés, un joueur continue à jouer ses cartes, mais **avec les pions de son partenaire** : il les sort, les avance, les échange…
+
+## Fin de partie
+
+La partie s'arrête dès qu'une équipe a ses 8 pions dans ses maisons, même au milieu d'un 7. L'hôte peut alors relancer une partie.
+
+---
+
+### Sources et choix
+
+Les règles de base (cartes, échange entre partenaires, donnes 5-4-4, protection de la case départ, compte exact pour rentrer, partenaire qu'on peut manger) suivent les règles courantes du Tock / Toc. La géométrie (pieu en case 16, départ en case 18) suit les plateaux classiques. La règle du 7 qui mange tout, à la place du Roi, est la variante demandée.

@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Tock — petits chevaux canadiens</title>
+  <meta name="description" content="Jeu de Tock en ligne entre amis : parties privées, variante « le 7 mange tout ».">
+  <meta name="theme-color" content="#123326">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <!-- ============================== ACCUEIL ============================== -->
+    <section id="screen-home" class="screen">
+      <div class="home-card">
+        <div class="logo-row">
+          <span class="logo-marbles" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <h1 class="logo">Tock</h1>
+        </div>
+        <p class="tagline">Petits chevaux canadiens · variante <strong>« le 7 mange tout »</strong></p>
+
+        <label class="field">
+          <span>Ton nom</span>
+          <input id="home-name" maxlength="16" autocomplete="nickname" placeholder="Ex. : Ginette">
+        </label>
+
+        <button id="btn-create" class="btn primary big" type="button">Créer une partie privée</button>
+
+        <div class="or"><span>ou rejoindre avec un code</span></div>
+
+        <form id="join-form" class="join-row">
+          <input id="home-code" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false" aria-label="Code de la partie">
+          <button id="btn-join" class="btn" type="submit">Rejoindre</button>
+        </form>
+
+        <button id="btn-resume" class="btn ghost hidden" type="button"></button>
+
+        <div class="home-foot">
+          <button class="btn link" type="button" data-open-rules>Règles du jeu</button>
+          <span id="conn-status" class="conn">Connexion…</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== SALON ============================== -->
+    <section id="screen-lobby" class="screen hidden">
+      <div class="lobby">
+        <header class="lobby-head">
+          <div>
+            <div class="muted small">Partie privée — donne ce code à tes amis</div>
+            <div id="lobby-code" class="room-code">-----</div>
+          </div>
+          <div class="lobby-head-actions">
+            <button id="btn-copy-link" class="btn" type="button">Copier le lien</button>
+            <button class="btn ghost" type="button" data-open-rules>Règles</button>
+            <button id="btn-leave-lobby" class="btn ghost" type="button">Quitter</button>
+          </div>
+        </header>
+
+        <div class="lobby-body">
+          <div class="lobby-main">
+            <p class="muted small">Les partenaires sont assis face à face : <b class="t0">Rouge &amp; Jaune</b> contre <b class="t1">Bleu &amp; Vert</b>.</p>
+            <div class="seats" id="lobby-seats"></div>
+            <div class="panel">
+              <h3>Règles de la table</h3>
+              <div id="lobby-options" class="options"></div>
+            </div>
+          </div>
+          <aside class="panel chat-panel">
+            <h3>Discussion</h3>
+            <div class="chat-log" id="lobby-chat"></div>
+            <form class="chat-form" data-chat>
+              <input maxlength="200" placeholder="Écrire un message…" aria-label="Message">
+              <button class="btn" type="submit">Envoyer</button>
+            </form>
+          </aside>
+        </div>
+
+        <footer class="lobby-foot">
+          <p id="lobby-hint" class="muted"></p>
+          <button id="btn-start" class="btn primary big" type="button">Lancer la partie</button>
+        </footer>
+      </div>
+    </section>
+
+    <!-- ============================== PARTIE ============================== -->
+    <section id="screen-game" class="screen hidden">
+      <header class="topbar">
+        <div class="tb-left">
+          <span class="tb-code" id="game-code" title="Code de la partie"></span>
+          <span id="game-deal" class="muted small"></span>
+        </div>
+        <div class="tb-right">
+          <button class="icon-btn" id="btn-sound" type="button" title="Son activé / coupé" aria-label="Son">🔊</button>
+          <button class="icon-btn" type="button" data-open-rules title="Règles" aria-label="Règles">?</button>
+          <button class="icon-btn" id="btn-leave-game" type="button" title="Quitter la partie" aria-label="Quitter">✕</button>
+        </div>
+      </header>
+
+      <main class="table">
+        <div class="board-col">
+          <div class="board-wrap" id="board-wrap">
+            <svg id="board" viewBox="0 0 1000 1000" role="img" aria-label="Plateau de Tock"></svg>
+            <div class="center-card" id="center-card"></div>
+          </div>
+        </div>
+
+        <aside class="side">
+          <div class="panel players" id="players"></div>
+          <div class="panel journal">
+            <div class="tabs" role="tablist">
+              <button class="tab active" type="button" data-tab="log">Journal</button>
+              <button class="tab" type="button" data-tab="chat">Discussion <span id="chat-badge" class="badge hidden"></span></button>
+            </div>
+            <div class="tab-body" id="tab-log"><div id="game-log" class="log"></div></div>
+            <div class="tab-body hidden" id="tab-chat">
+              <div id="game-chat" class="chat-log"></div>
+              <form class="chat-form" data-chat>
+                <input maxlength="200" placeholder="Écrire un message…" aria-label="Message">
+                <button class="btn" type="submit">Envoyer</button>
+              </form>
+            </div>
+          </div>
+        </aside>
+      </main>
+
+      <footer class="hand-area">
+        <div class="prompt" id="prompt">
+          <div class="prompt-text" id="prompt-text"></div>
+          <div class="prompt-actions" id="prompt-actions"></div>
+        </div>
+        <div class="hand" id="hand"></div>
+      </footer>
+
+      <div class="overlay hidden" id="overlay-win">
+        <div class="overlay-card">
+          <div class="trophy" aria-hidden="true">🏆</div>
+          <h2 id="win-title">Victoire !</h2>
+          <p id="win-sub" class="muted"></p>
+          <div class="overlay-actions" id="win-actions"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ============================== RÈGLES ============================== -->
+  <dialog id="rules-dialog">
+    <form method="dialog" class="rules">
+      <header>
+        <h2>Règles du Tock — variante « le 7 mange tout »</h2>
+        <button class="icon-btn" value="close" aria-label="Fermer">✕</button>
+      </header>
+      <div class="rules-body">
+        <p><b>But :</b> être la première équipe à rentrer ses <b>8 pions</b> (les siens et ceux du partenaire) dans ses maisons. Les partenaires sont face à face : <b>Rouge &amp; Jaune</b> contre <b>Bleu &amp; Vert</b>.</p>
+        <p><b>Donnes :</b> 5 cartes, puis 4, puis 4 (le paquet de 52 cartes est alors rebattu) ; le donneur change à chaque donne. Au début de chaque donne, chacun donne <b>une carte face cachée à son partenaire</b>.</p>
+        <p><b>Tour :</b> on joue une carte et on applique son pouvoir. Si une carte est jouable, on est obligé de jouer. Si aucune ne l'est, on défausse une carte (ou toute sa main, selon la règle choisie pour la table).</p>
+        <table class="rules-cards">
+          <tr><th>As</th><td>Sortir un pion de l'enclos <i>ou</i> avancer de 1</td></tr>
+          <tr><th>Roi</th><td>Sortir un pion <i>ou</i> avancer de 13 (mange seulement à l'arrivée)</td></tr>
+          <tr><th>Dame</th><td>Avancer de 12</td></tr>
+          <tr><th>Valet</th><td>Échanger un de ses pions avec un pion d'une autre couleur (sur l'anneau, non protégé)</td></tr>
+          <tr class="hl"><th>7</th><td>Avancer de 7, <b>divisible</b> entre plusieurs pions (4 + 3, 3 + 2 + 1 + 1…). Il doit être joué en entier et <b>mange tous les pions sur son passage</b> !</td></tr>
+          <tr><th>4</th><td>Reculer de 4</td></tr>
+          <tr><th>2 3 5 6 8 9 10</th><td>Avancer d'autant de cases</td></tr>
+        </table>
+        <p><b>Manger :</b> un pion qui termine son déplacement sur un autre pion le renvoie dans son enclos — même celui du partenaire. On ne peut pas s'arrêter sur son propre pion. On saute librement par-dessus les autres pions.</p>
+        <p><b>Pion protégé :</b> un pion qui vient de sortir, posé sur sa case départ (🛡), ne peut être ni mangé, ni dépassé, ni échangé tant qu'il n'a pas bougé. Il bloque tout le monde !</p>
+        <p><b>Maison :</b> on y entre depuis le <b>pieu</b> (la flèche, 2 cases avant sa case départ), au compte exact ; sinon on continue et on refait un tour. Pas de saut dans la maison, et jamais à reculons. <i>Astuce : sortir un pion puis reculer de 4 le place à 2 cases de sa maison.</i></p>
+        <p><b>Partenaire :</b> quand tous vos pions sont rentrés, vous jouez ceux de votre partenaire — y compris le reste d'un 7.</p>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,818 @@
+import { Net } from './net.js';
+import { Board } from './board.js';
+import { renderCard, loadCardImages, cardName, powerText, rankOf } from './cards.js';
+import { SEAT_COLORS, TEAM_NAMES, BASE, isHome, partnerOf, teamOf } from './constants.js';
+import { sfx, unlockAudio, isSoundEnabled, setSoundEnabled } from './sound.js';
+
+// ======================================================================== config
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const params = new URLSearchParams(location.search);
+const SERVER = params.get('server'); // ex. ?server=wss://mon-serveur.example/ws
+const WS_URL = SERVER || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+const HTTP_BASE = SERVER ? SERVER.replace(/^ws/, 'http').replace(/\/ws\/?$/, '') : '';
+
+const store = {
+  get(k, d = null) {
+    try {
+      const v = localStorage.getItem(k);
+      return v === null ? d : JSON.parse(v);
+    } catch {
+      return d;
+    }
+  },
+  set(k, v) {
+    try {
+      localStorage.setItem(k, JSON.stringify(v));
+    } catch {
+      /* ignore */
+    }
+  },
+};
+const tabStore = {
+  get(k) {
+    try {
+      return sessionStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  },
+  set(k, v) {
+    try {
+      sessionStorage.setItem(k, v);
+    } catch {
+      /* ignore */
+    }
+  },
+};
+
+// ======================================================================== état
+const S = {
+  clientId: tabStore.get('tock.clientId'),
+  name: store.get('tock.name', ''),
+  connected: false,
+  welcomed: false,
+  room: null,
+  game: null,
+  me: null,
+  chat: [],
+  autoJoin: (params.get('room') || '').toUpperCase(),
+};
+const ui = {
+  screen: 'home',
+  selectedCard: null,
+  selectedPawn: null,
+  hoverPawn: null,
+  hoverTarget: null,
+  busy: false,
+  tab: 'log',
+  unread: 0,
+  sentExchangeDeal: null,
+  sentActVersion: -1,
+  winShownFor: null,
+};
+
+const net = new Net(WS_URL);
+const board = new Board($('#board'), {
+  onPawnClick,
+  onPawnHover: (s, i) => {
+    ui.hoverPawn = s === null ? null : `${s}.${i}`;
+    renderMarks();
+  },
+  onTargetClick: (key) => {
+    const a = actions().find((x) => x.key === key);
+    if (a) act(a);
+  },
+  onTargetHover: (key) => {
+    ui.hoverTarget = key;
+    renderMarks();
+  },
+});
+
+// ======================================================================== utilitaires
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const refStr = (p) => `${p[0]}.${p[1]}`;
+const mySeat = () => S.room?.yourSeat ?? null;
+const seatName = (s) => S.room?.seats?.[s]?.name || SEAT_COLORS[s].name;
+const who = (s) => `<span class="who" style="color:${SEAT_COLORS[s].light}">${esc(seatName(s))}</span>`;
+const isMyTurn = () => !!S.game && S.game.phase === 'play' && S.game.turn === mySeat() && mySeat() !== null && !ui.busy;
+const actions = () => (isMyTurn() && S.me?.actions) || [];
+
+function toast(text, kind = '') {
+  const t = document.createElement('div');
+  t.className = `toast ${kind}`;
+  t.textContent = text;
+  $('#toasts').appendChild(t);
+  setTimeout(() => t.remove(), kind === 'error' ? 4200 : 3200);
+}
+
+function send(msg) {
+  if (!net.send(msg)) toast('Pas de connexion au serveur… nouvelle tentative en cours.', 'error');
+}
+
+/** Coups proposés pour la sélection en cours (carte choisie, ou 7 en cours). */
+function choices() {
+  const acts = actions();
+  if (!acts.length) return [];
+  if (S.game.seven) return acts.filter((a) => a.type === 'seven');
+  if (!ui.selectedCard) return [];
+  return acts.filter((a) => a.card === ui.selectedCard && a.type !== 'discard');
+}
+
+// ======================================================================== réseau
+net.addEventListener('open', () => {
+  S.connected = true;
+  renderConn();
+  send({ t: 'hello', clientId: S.clientId, name: S.name });
+});
+net.addEventListener('close', () => {
+  S.connected = false;
+  renderConn();
+});
+net.addEventListener('message', (e) => onMessage(e.detail));
+
+function onMessage(msg) {
+  switch (msg.t) {
+    case 'welcome':
+      S.welcomed = true;
+      S.clientId = msg.clientId;
+      tabStore.set('tock.clientId', msg.clientId);
+      if (!msg.roomCode) {
+        S.room = S.game = S.me = null;
+        render();
+        if (S.autoJoin && S.name) {
+          send({ t: 'join', code: S.autoJoin, name: S.name });
+          S.autoJoin = '';
+        }
+      }
+      break;
+    case 'state':
+      enqueue(msg);
+      break;
+    case 'chat':
+      S.chat.push(msg.message);
+      if (S.chat.length > 80) S.chat.shift();
+      if (ui.screen === 'game' && ui.tab !== 'chat' && !msg.message.system) ui.unread++;
+      renderChat();
+      break;
+    case 'chat_history':
+      S.chat = msg.messages || [];
+      renderChat();
+      break;
+    case 'error':
+      ui.sentActVersion = -1;
+      if (/Aucune partie/.test(msg.message)) {
+        S.autoJoin = '';
+        history.replaceState(null, '', urlFor(null));
+      }
+      toast(msg.message, 'error');
+      break;
+    case 'left':
+      S.room = S.game = S.me = null;
+      S.chat = [];
+      history.replaceState(null, '', urlFor(null));
+      render();
+      break;
+    default:
+      break;
+  }
+}
+
+function urlFor(code) {
+  const p = new URLSearchParams();
+  if (code) p.set('room', code);
+  if (SERVER) p.set('server', SERVER);
+  const q = p.toString();
+  return location.pathname + (q ? `?${q}` : '');
+}
+
+// File d'attente des états : chaque coup est animé avant d'afficher le suivant.
+const queue = [];
+let processing = false;
+function enqueue(msg) {
+  queue.push(msg);
+  if (!processing) processQueue();
+}
+async function processQueue() {
+  processing = true;
+  while (queue.length) {
+    const msg = queue.shift();
+    const prev = S.game;
+    const prevRoom = S.room;
+    S.room = msg.room;
+    S.me = msg.me;
+    if (S.room && (!prevRoom || prevRoom.code !== S.room.code)) {
+      history.replaceState(null, '', urlFor(S.room.code));
+      store.set('tock.last', { clientId: S.clientId, code: S.room.code, ts: Date.now() });
+    }
+    board.setView(mySeat());
+    const g = msg.game;
+    const animate =
+      prev &&
+      g &&
+      g.version === prev.version + 1 &&
+      g.events?.length &&
+      queue.length < 4 &&
+      ui.screen === 'game' &&
+      !document.hidden;
+    if (animate) {
+      ui.busy = true;
+      ui.hoverPawn = ui.hoverTarget = null;
+      board.setMarks({});
+      try {
+        await board.play(g.events, g.pawns, g.fresh, sfx);
+      } catch (err) {
+        console.error(err);
+      }
+    } else if (g) board.snap(g.pawns, g.fresh);
+    S.game = g;
+    ui.busy = false;
+    afterState(prev);
+    render();
+  }
+  processing = false;
+}
+
+function afterState(prev) {
+  const g = S.game;
+  if (!g) {
+    ui.winShownFor = null;
+    return;
+  }
+  if (!prev || prev.version !== g.version) {
+    ui.selectedCard = null;
+    ui.selectedPawn = null;
+    ui.hoverPawn = ui.hoverTarget = null;
+  }
+  const seat = mySeat();
+  if (seat !== null && g.phase === 'play' && g.turn === seat && (!prev || prev.turn !== seat || prev.phase !== 'play')) {
+    sfx('turn');
+    if (document.hidden) document.title = '● À toi de jouer ! — Tock';
+  }
+  if (prev && prev.phase === 'exchange' && g.phase === 'play' && S.me?.received) {
+    toast(`${seatName(partnerOf(seat))} t'a donné : ${cardName(S.me.received)}`, 'good');
+  }
+  if (g.phase === 'over' && prev && prev.phase !== 'over') sfx('win');
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) document.title = 'Tock — petits chevaux canadiens';
+});
+
+// ======================================================================== actions joueur
+function onPawnClick(s, i) {
+  unlockAudio();
+  if (!isMyTurn()) return;
+  const ch = choices();
+  if (!ch.length) {
+    if (!S.game.seven && !ui.selectedCard && actions().some((a) => a.card)) toast("Choisis d'abord une carte.");
+    return;
+  }
+  const r = `${s}.${i}`;
+  if (ui.selectedPawn) {
+    const sw = ch.find((a) => a.type === 'swap' && refStr(a.pawn) === ui.selectedPawn && refStr(a.with) === r);
+    if (sw) return act(sw);
+  }
+  if (S.game.pawns[s][i] === BASE) {
+    const en = ch.find((a) => a.type === 'enter' && a.pawn[0] === s);
+    if (en) return act(en);
+  }
+  const mine = ch.filter((a) => a.pawn && a.type !== 'enter' && refStr(a.pawn) === r);
+  if (!mine.length) {
+    if (ui.selectedPawn) {
+      ui.selectedPawn = null;
+      renderGame();
+    }
+    return;
+  }
+  if (mine.length === 1 && mine[0].type !== 'swap') return act(mine[0]);
+  ui.selectedPawn = ui.selectedPawn === r ? null : r;
+  renderGame();
+}
+
+function onCardClick(card) {
+  unlockAudio();
+  const g = S.game;
+  if (!g || mySeat() === null || ui.busy) return;
+  if (g.phase === 'exchange') {
+    if (S.me.exchangeCard || ui.sentExchangeDeal === g.dealNo) return;
+    ui.selectedCard = ui.selectedCard === card ? null : card;
+    return renderGame();
+  }
+  if (!isMyTurn() || g.seven) return;
+  const acts = actions();
+  if (acts[0]?.type === 'discard') {
+    ui.selectedCard = ui.selectedCard === card ? null : card;
+    return renderGame();
+  }
+  if (!acts.some((a) => a.card === card)) return toast('Cette carte ne peut pas être jouée maintenant.');
+  ui.selectedCard = ui.selectedCard === card ? null : card;
+  ui.selectedPawn = null;
+  const ch = choices();
+  // Une seule possibilité (ex. sortir un pion) : on la montre, le joueur clique sur le pion.
+  if (ch.length && ch.every((a) => a.type === 'enter')) ui.hoverPawn = null;
+  renderGame();
+}
+
+function act(a) {
+  if (!a || !S.game || ui.sentActVersion === S.game.version) return;
+  ui.sentActVersion = S.game.version;
+  ui.selectedCard = ui.selectedPawn = ui.hoverPawn = ui.hoverTarget = null;
+  send({ t: 'act', key: a.key });
+  renderGame();
+}
+
+function giveCard(card) {
+  ui.sentExchangeDeal = S.game.dealNo;
+  ui.selectedCard = null;
+  send({ t: 'exchange', card });
+  renderGame();
+}
+
+// ======================================================================== rendu
+function render() {
+  const screen = !S.room ? 'home' : S.room.status === 'lobby' ? 'lobby' : 'game';
+  if (screen !== ui.screen) {
+    ui.screen = screen;
+    for (const s of ['home', 'lobby', 'game']) $(`#screen-${s}`).classList.toggle('hidden', s !== screen);
+    window.scrollTo(0, 0);
+  }
+  if (screen === 'home') renderHome();
+  if (screen === 'lobby') renderLobby();
+  if (screen === 'game') renderGame();
+  renderChat();
+}
+
+function renderConn() {
+  const el = $('#conn-status');
+  el.textContent = S.connected ? 'Connecté au serveur' : 'Connexion au serveur…';
+  el.className = `conn ${S.connected ? 'ok' : 'ko'}`;
+  $('#btn-create').disabled = !S.connected;
+  $('#btn-join').disabled = !S.connected;
+}
+
+function renderHome() {
+  const nameIn = $('#home-name');
+  if (document.activeElement !== nameIn && !nameIn.value) nameIn.value = S.name;
+  const codeIn = $('#home-code');
+  if (S.autoJoin && !codeIn.value) codeIn.value = S.autoJoin;
+  const last = store.get('tock.last');
+  const resume = $('#btn-resume');
+  const canResume = last && last.clientId && last.clientId !== S.clientId && Date.now() - last.ts < 12 * 3600_000;
+  resume.classList.toggle('hidden', !canResume);
+  if (canResume) resume.textContent = `Reprendre la partie ${last.code}`;
+  renderConn();
+}
+
+// ------------------------------------------------------------------------ salon
+function renderLobby() {
+  const room = S.room;
+  $('#lobby-code').textContent = room.code;
+  const host = room.youAreHost;
+  const order = [0, 2, 1, 3];
+  $('#lobby-seats').innerHTML = order
+    .map((s) => {
+      const st = room.seats[s];
+      const col = SEAT_COLORS[s];
+      const btns = [];
+      let body;
+      if (st.kind === 'empty') {
+        body = '<div class="seat-empty">Place libre</div>';
+        if (room.yourSeat !== s) btns.push(`<button class="btn small" data-sit="${s}">S'asseoir ici</button>`);
+        if (host) btns.push(`<button class="btn small" data-bot="${s}">+ Bot</button>`);
+      } else {
+        const tags = [];
+        if (st.isYou) tags.push('<span class="tag gold">toi</span>');
+        if (st.isHost) tags.push('<span class="tag">hôte</span>');
+        if (st.kind === 'bot') tags.push('<span class="tag">bot</span>');
+        if (st.kind === 'human' && !st.connected) tags.push('<span class="tag off">déconnecté</span>');
+        body = `<div class="seat-name">${st.kind === 'bot' ? '🤖 ' : ''}${esc(st.name)} ${tags.join(' ')}</div>`;
+        if (host && !st.isYou) btns.push(`<button class="btn small ghost" data-clear="${s}">Retirer</button>`);
+      }
+      return `<div class="seat-card ${st.kind === 'empty' ? 'empty' : ''} ${st.isYou ? 'you' : ''}" style="--c:${col.main}">
+        <div class="seat-top"><span class="seat-color">${col.name}</span><span>Équipe ${TEAM_NAMES[teamOf(s)]}</span></div>
+        ${body}
+        <div class="seat-actions">${btns.join('')}</div>
+      </div>`;
+    })
+    .join('');
+
+  const o = room.options;
+  $('#lobby-options').innerHTML = host
+    ? `<label class="opt"><input type="checkbox" id="opt-seven" ${o.sevenEatsTeam ? 'checked' : ''}>
+         <span><b>Le 7 mange aussi les pions de ton équipe</b><small>Décoché : le 7 ne mange que les adversaires qu'il croise.</small></span></label>
+       <div class="opt-group"><b>Si aucune carte n'est jouable, le joueur défausse…</b>
+         <div class="choices">
+           <label><input type="radio" name="opt-blocked" value="one" ${o.blockedHand === 'one' ? 'checked' : ''}> une carte</label>
+           <label><input type="radio" name="opt-blocked" value="all" ${o.blockedHand === 'all' ? 'checked' : ''}> toute sa main</label>
+         </div></div>`
+    : `<div class="opt"><span><b>Le 7 ${o.sevenEatsTeam ? 'mange tous les pions, même ceux de ton équipe' : 'ne mange que les adversaires'}</b></span></div>
+       <div class="opt"><span><b>Joueur bloqué : il défausse ${o.blockedHand === 'all' ? 'toute sa main' : 'une carte'}</b></span></div>`;
+
+  const free = room.seats.filter((s) => s.kind === 'empty').length;
+  $('#btn-start').classList.toggle('hidden', !host);
+  $('#lobby-hint').textContent = host
+    ? free
+      ? `${free} place${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''} : ${free > 1 ? 'elles seront prises' : 'elle sera prise'} par des bots.`
+      : 'Tout le monde est là !'
+    : "En attente du lancement de la partie par l'hôte…";
+  if (room.spectators?.length) $('#lobby-hint').textContent += ` Spectateurs : ${room.spectators.join(', ')}.`;
+}
+
+$('#lobby-seats').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.sit) send({ t: 'sit', seat: +b.dataset.sit });
+  if (b.dataset.bot) send({ t: 'add_bot', seat: +b.dataset.bot });
+  if (b.dataset.clear) send({ t: 'clear_seat', seat: +b.dataset.clear });
+});
+$('#lobby-options').addEventListener('change', () => {
+  const seven = $('#opt-seven');
+  const blocked = $('input[name="opt-blocked"]:checked');
+  send({ t: 'options', options: { sevenEatsTeam: seven ? seven.checked : true, blockedHand: blocked ? blocked.value : 'one' } });
+});
+
+// ------------------------------------------------------------------------ partie
+function renderGame() {
+  const g = S.game;
+  const room = S.room;
+  if (!g || !room) return;
+  $('#game-code').textContent = room.code;
+  $('#game-deal').textContent = `Donne n°${g.dealNo} · ${g.cardsThisDeal} cartes`;
+  $('#btn-sound').textContent = isSoundEnabled() ? '🔊' : '🔇';
+
+  board.setInfo({
+    names: room.seats.map((s, i) => s.name || SEAT_COLORS[i].name),
+    subs: room.seats.map((s, i) => {
+      if (s.kind === 'human' && !s.connected) return s.autopilot ? 'pilote auto' : 'déconnecté';
+      if (g.controlled[i] !== i) return `joue ${SEAT_COLORS[g.controlled[i]].name}`;
+      return '';
+    }),
+    turn: g.phase === 'play' ? g.turn : null,
+  });
+  renderPlayers();
+  renderLog();
+  renderCenter();
+  renderHand();
+  renderPrompt();
+  renderMarks();
+  renderWin();
+  renderChatBadge();
+}
+
+function renderPlayers() {
+  const g = S.game;
+  const room = S.room;
+  const rows = [0, 1].map((team) => {
+    const seats = [team, team + 2];
+    return `<div class="team-label">Équipe ${TEAM_NAMES[team]}</div>${seats
+      .map((s) => {
+        const st = room.seats[s];
+        const home = g.pawns[s].filter(isHome).length;
+        const tags = [];
+        if (st.isYou) tags.push('toi');
+        if (st.kind === 'bot') tags.push('bot');
+        if (st.kind === 'human' && !st.connected) tags.push(st.autopilot ? 'pilote auto' : 'déconnecté');
+        let info = `${g.handCounts[s]} 🂠 · 🏠 ${home}/4`;
+        if (g.phase === 'exchange') info = g.exchanged[s] ? 'carte donnée ✓' : 'choisit…';
+        const sub = g.controlled[s] !== s ? `<div class="sub">joue les pions de ${esc(seatName(g.controlled[s]))}</div>` : '';
+        return `<div class="player ${g.phase === 'play' && g.turn === s ? 'active' : ''}" style="--c:${SEAT_COLORS[s].main}">
+          <span class="dot"></span>
+          <span class="pname">${esc(st.name || SEAT_COLORS[s].name)} ${tags.length ? `<small>(${tags.join(', ')})</small>` : ''}</span>
+          <span class="pinfo">${info}</span>${sub}
+        </div>`;
+      })
+      .join('')}`;
+  });
+  $('#players').innerHTML = rows.join('');
+}
+
+function renderLog() {
+  const box = $('#game-log');
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
+  box.innerHTML = S.game.log
+    .map((l) => `<div class="entry ${l.seat === null || l.seat === undefined ? 'sys' : `s${l.seat}`}">${esc(l.text)}</div>`)
+    .join('');
+  if (atBottom || !box.dataset.init) box.scrollTop = box.scrollHeight;
+  box.dataset.init = '1';
+}
+
+function renderCenter() {
+  const g = S.game;
+  const box = $('#center-card');
+  box.textContent = '';
+  const lp = g.lastPlay;
+  if (!lp) return;
+  const card = renderCard(lp.card);
+  card.classList.add('compact');
+  card.style.setProperty('--who', SEAT_COLORS[lp.seat].main);
+  card.title = `Dernière carte jouée par ${seatName(lp.seat)}`;
+  box.appendChild(card);
+  if (g.seven) {
+    const r = document.createElement('div');
+    r.className = 'seven-left';
+    r.textContent = `reste ${g.seven.remaining}`;
+    box.appendChild(r);
+  }
+}
+
+function renderHand() {
+  const hand = $('#hand');
+  hand.textContent = '';
+  const g = S.game;
+  const me = S.me;
+  if (!me) {
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.textContent = 'Tu regardes la partie en spectateur.';
+    hand.appendChild(p);
+    return;
+  }
+  const acts = actions();
+  const playable = new Set(acts.filter((a) => a.card && a.type !== 'discard').map((a) => a.card));
+  const discardMode = acts[0]?.type === 'discard';
+  const exchanging = g.phase === 'exchange' && !me.exchangeCard && ui.sentExchangeDeal !== g.dealNo;
+  for (const c of me.hand) {
+    const el = renderCard(c);
+    if (exchanging || discardMode) el.classList.add('pickable');
+    else if (isMyTurn() && !g.seven) el.classList.add(playable.has(c) ? 'playable' : 'dim');
+    else if (g.seven && g.seven.card === c && g.turn === mySeat()) el.classList.add('selected');
+    if (me.exchangeCard === c) el.classList.add('given');
+    if (ui.selectedCard === c) el.classList.add('selected');
+    if (me.received === c && g.phase === 'play') {
+      const b = document.createElement('span');
+      b.className = 'c-badge';
+      b.textContent = 'reçue';
+      el.appendChild(b);
+    }
+    el.addEventListener('click', () => onCardClick(c));
+    hand.appendChild(el);
+  }
+}
+
+function button(label, onClick, kind = '') {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = `btn ${kind}`;
+  b.textContent = label;
+  b.addEventListener('click', () => {
+    unlockAudio();
+    onClick();
+  });
+  return b;
+}
+
+function renderPrompt() {
+  const g = S.game;
+  const me = S.me;
+  const seat = mySeat();
+  const text = $('#prompt-text');
+  const box = $('#prompt-actions');
+  box.textContent = '';
+  let html = '';
+  let mine = false;
+  const add = (...b) => b.forEach((x) => box.appendChild(x));
+
+  if (g.phase === 'over') {
+    html = `Victoire de l'équipe ${who(g.winner)} &amp; ${who(g.winner + 2)} !`;
+  } else if (seat === null) {
+    html = g.phase === 'exchange' ? 'Échange des cartes entre partenaires…' : `Au tour de ${who(g.turn)}…`;
+  } else if (g.phase === 'exchange') {
+    if (me.exchangeCard || ui.sentExchangeDeal === g.dealNo) html = `Carte donnée à ${who(partnerOf(seat))}. En attente des autres…`;
+    else {
+      mine = true;
+      html = `Choisis une carte à donner à ton partenaire ${who(partnerOf(seat))}.`;
+      if (ui.selectedCard) add(button(`Donner ${cardName(ui.selectedCard)}`, () => giveCard(ui.selectedCard), 'primary'));
+    }
+  } else if (g.turn !== seat) {
+    html = `Au tour de ${who(g.turn)}${g.seven ? ' (répartit son 7)' : ''}…`;
+  } else if (ui.busy || ui.sentActVersion === g.version) {
+    html = '…';
+  } else {
+    mine = true;
+    const acts = me.actions;
+    if (g.seven) {
+      html = `7 en cours : il reste <b>${g.seven.remaining}</b> pas à répartir. Choisis un pion${ui.selectedPawn ? ', puis sa case d’arrivée' : ''}.`;
+      if (ui.selectedPawn)
+        acts.filter((a) => a.type === 'seven' && refStr(a.pawn) === ui.selectedPawn).forEach((a) => add(button(a.label, () => act(a))));
+      const cancel = acts.find((a) => a.type === 'seven_cancel');
+      if (cancel) add(button('Annuler le 7', () => act(cancel), 'ghost'));
+    } else if (acts[0]?.type === 'discard_all') {
+      html = 'Aucune carte jouable…';
+      add(button('Défausser ma main', () => act(acts[0]), 'primary'));
+    } else if (acts[0]?.type === 'discard') {
+      html = 'Aucune carte jouable : choisis une carte à défausser.';
+      if (ui.selectedCard) add(button(`Défausser ${cardName(ui.selectedCard)}`, () => act(acts.find((a) => a.card === ui.selectedCard)), 'primary'));
+    } else if (!ui.selectedCard) {
+      html = 'À toi de jouer ! Choisis une carte.';
+    } else {
+      const ch = choices();
+      const card = ui.selectedCard;
+      if (ui.selectedPawn) {
+        const sel = ch.filter((a) => a.pawn && refStr(a.pawn) === ui.selectedPawn);
+        if (sel[0]?.type === 'swap') {
+          html = 'Valet : clique sur le pion à échanger.';
+          sel.forEach((a) => add(button(`↔ ${SEAT_COLORS[a.with[0]].name}`, () => act(a))));
+        } else {
+          html = '7 : combien de pas pour ce pion ?';
+          sel.forEach((a) => add(button(a.label, () => act(a))));
+        }
+      } else if (rankOf(card) === 'J') html = `${cardName(card)} : choisis un de tes pions à échanger.`;
+      else if (rankOf(card) === '7') html = `${cardName(card)} : choisis le premier pion à avancer (le 7 se répartit).`;
+      else html = `${cardName(card)} — ${powerText(card)} : clique sur un pion.`;
+      add(button('Changer de carte', () => {
+        ui.selectedCard = ui.selectedPawn = null;
+        renderGame();
+      }, 'ghost'));
+    }
+  }
+  text.innerHTML = html;
+  $('#prompt').classList.toggle('mine', mine);
+}
+
+function renderMarks() {
+  if (ui.busy || !S.game) return board.setMarks({});
+  const g = S.game;
+  const m = { movable: new Set(), selected: ui.selectedPawn, swapTargets: new Set(), captures: new Set(), targets: [], path: null };
+  const ch = choices();
+  for (const a of ch) {
+    if (a.type === 'enter') g.pawns[a.pawn[0]].forEach((p, j) => p === BASE && m.movable.add(`${a.pawn[0]}.${j}`));
+    else if (a.pawn) m.movable.add(refStr(a.pawn));
+  }
+  if (ui.selectedPawn) {
+    for (const a of ch) {
+      if (!a.pawn || refStr(a.pawn) !== ui.selectedPawn) continue;
+      if (a.type === 'swap') m.swapTargets.add(refStr(a.with));
+      else if (a.type !== 'enter') m.targets.push({ key: a.key, owner: a.pawn[0], idx: a.pawn[1], pos: a.to, label: a.type === 'seven' ? String(a.steps) : '' });
+    }
+  }
+  // Aperçu au survol : trajet, case d'arrivée et pions mangés.
+  let preview = null;
+  if (ui.hoverTarget) preview = ch.find((a) => a.key === ui.hoverTarget);
+  else if (ui.hoverPawn) {
+    const [hs, hi] = ui.hoverPawn.split('.').map(Number);
+    if (ui.selectedPawn) {
+      preview = ch.find((a) => a.type === 'swap' && refStr(a.pawn) === ui.selectedPawn && refStr(a.with) === ui.hoverPawn) || null;
+    } else {
+      const list =
+        g.pawns[hs][hi] === BASE
+          ? ch.filter((a) => a.type === 'enter' && a.pawn[0] === hs)
+          : ch.filter((a) => a.pawn && a.type !== 'enter' && refStr(a.pawn) === ui.hoverPawn);
+      if (list.length === 1 && list[0].type !== 'swap') preview = list[0];
+    }
+  }
+  if (preview && preview.type !== 'swap') {
+    m.path = { owner: preview.pawn[0], idx: preview.pawn[1], path: preview.path };
+    if (!m.targets.some((t) => t.key === preview.key))
+      m.targets.push({ key: preview.key, owner: preview.pawn[0], idx: preview.pawn[1], pos: preview.to, label: '', ghost: true });
+    for (const c of preview.captures || []) m.captures.add(refStr(c));
+  }
+  board.setMarks(m);
+}
+
+function renderWin() {
+  const g = S.game;
+  const ov = $('#overlay-win');
+  const show = g.phase === 'over' && ui.winShownFor !== `${S.room.code}:${g.dealNo}:${g.version}:closed`;
+  ov.classList.toggle('hidden', !show);
+  if (!show) return;
+  const team = g.winner;
+  const seat = mySeat();
+  $('#win-title').textContent = seat === null ? 'Partie terminée' : teamOf(seat) === team ? 'Victoire !' : 'Défaite…';
+  $('#win-sub').textContent = `L'équipe ${seatName(team)} & ${seatName(team + 2)} a rentré ses 8 pions.`;
+  const box = $('#win-actions');
+  box.textContent = '';
+  if (S.room.youAreHost) {
+    box.appendChild(button('Rejouer', () => send({ t: 'start' }), 'primary'));
+    box.appendChild(button('Retour au salon', () => send({ t: 'to_lobby' })));
+  } else {
+    const p = document.createElement('p');
+    p.className = 'muted small';
+    p.textContent = "L'hôte peut relancer une partie.";
+    box.appendChild(p);
+  }
+  box.appendChild(button('Voir le plateau', () => {
+    ui.winShownFor = `${S.room.code}:${g.dealNo}:${g.version}:closed`;
+    renderWin();
+  }, 'ghost'));
+}
+
+// ------------------------------------------------------------------------ discussion
+function chatHtml() {
+  return S.chat
+    .map((m) => {
+      if (m.system) return `<div class="msg system">${esc(m.text)}</div>`;
+      const color = m.seat !== null && m.seat !== undefined ? SEAT_COLORS[m.seat].light : 'var(--text)';
+      return `<div class="msg"><b style="color:${color}">${esc(m.from)} :</b>${esc(m.text)}</div>`;
+    })
+    .join('');
+}
+function renderChat() {
+  for (const box of [$('#lobby-chat'), $('#game-chat')]) {
+    box.innerHTML = chatHtml();
+    box.scrollTop = box.scrollHeight;
+  }
+  renderChatBadge();
+}
+function renderChatBadge() {
+  const b = $('#chat-badge');
+  b.classList.toggle('hidden', ui.unread === 0);
+  b.textContent = ui.unread;
+}
+
+// ======================================================================== événements DOM
+$('#btn-create').addEventListener('click', () => {
+  unlockAudio();
+  const name = $('#home-name').value.trim();
+  if (!name) {
+    $('#home-name').focus();
+    return toast('Entre ton nom pour créer une partie.');
+  }
+  S.name = name;
+  store.set('tock.name', name);
+  send({ t: 'create', name });
+});
+$('#join-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  unlockAudio();
+  const name = $('#home-name').value.trim();
+  const code = $('#home-code').value.trim().toUpperCase();
+  if (!name) {
+    $('#home-name').focus();
+    return toast('Entre ton nom pour rejoindre une partie.');
+  }
+  if (code.length < 4) {
+    $('#home-code').focus();
+    return toast('Entre le code de la partie (5 caractères).');
+  }
+  S.name = name;
+  store.set('tock.name', name);
+  send({ t: 'join', code, name });
+});
+$('#home-code').addEventListener('input', (e) => {
+  e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+});
+$('#btn-resume').addEventListener('click', () => {
+  const last = store.get('tock.last');
+  if (!last) return;
+  tabStore.set('tock.clientId', last.clientId);
+  location.href = urlFor(null);
+});
+$('#btn-copy-link').addEventListener('click', async () => {
+  const url = `${location.origin}${urlFor(S.room.code)}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('Lien copié ! Envoie-le à tes amis.', 'good');
+  } catch {
+    prompt('Copie ce lien :', url);
+  }
+});
+$('#btn-start').addEventListener('click', () => send({ t: 'start' }));
+$('#btn-leave-lobby').addEventListener('click', () => send({ t: 'leave' }));
+$('#btn-leave-game').addEventListener('click', () => {
+  const playing = S.room?.status === 'playing' && mySeat() !== null;
+  if (!playing || confirm('Quitter la partie ? Un bot prendra ta place.')) send({ t: 'leave' });
+});
+$('#btn-sound').addEventListener('click', () => {
+  setSoundEnabled(!isSoundEnabled());
+  unlockAudio();
+  $('#btn-sound').textContent = isSoundEnabled() ? '🔊' : '🔇';
+});
+for (const b of $$('[data-open-rules]')) b.addEventListener('click', () => $('#rules-dialog').showModal());
+$('#rules-dialog').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) e.currentTarget.close();
+});
+for (const form of $$('[data-chat]')) {
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = form.querySelector('input');
+    const text = input.value.trim();
+    if (text) send({ t: 'chat', text });
+    input.value = '';
+  });
+}
+for (const tab of $$('.tab')) {
+  tab.addEventListener('click', () => {
+    ui.tab = tab.dataset.tab;
+    for (const t of $$('.tab')) t.classList.toggle('active', t === tab);
+    $('#tab-log').classList.toggle('hidden', ui.tab !== 'log');
+    $('#tab-chat').classList.toggle('hidden', ui.tab !== 'chat');
+    if (ui.tab === 'chat') ui.unread = 0;
+    renderChat();
+  });
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && (ui.selectedCard || ui.selectedPawn)) {
+    ui.selectedCard = ui.selectedPawn = null;
+    renderGame();
+  }
+});
+
+// Accès console pour les tests (le serveur reste seul juge des coups).
+window.tockDebug = { S, ui, actions, act, giveCard, send };
+
+// ======================================================================== démarrage
+$('#home-name').value = S.name;
+renderConn();
+loadCardImages(HTTP_BASE);
+net.connect();

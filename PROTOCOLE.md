@@ -1,0 +1,94 @@
+# Protocole client ⇄ serveur
+
+Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Chaque message est un objet JSON avec un champ `t` (type). Le serveur est l'unique arbitre : il calcule les coups légaux et les envoie au joueur dont c'est le tour. Le client renvoie seulement la **clé** du coup choisi.
+
+## Client → serveur
+
+| `t` | Champs | Effet |
+|---|---|---|
+| `hello` | `clientId?`, `name?` | Premier message. `clientId` (8 à 64 caractères `[A-Za-z0-9_-]`) permet de retrouver sa place après une déconnexion. |
+| `create` | `name`, `options?` | Crée une partie privée ; le créateur en est l'hôte. |
+| `join` | `code`, `name` | Rejoint une partie par son code. |
+| `leave` | — | Quitte la partie (en cours de jeu, un bot prend la place). |
+| `rename` | `name` | Change de nom. |
+| `sit` | `seat` (0 à 3) | Prend une place libre (dans le salon) ou la place d'un bot (en cours de partie). |
+| `add_bot` / `clear_seat` | `seat` | Hôte, dans le salon : ajoute un bot ou libère une place. |
+| `options` | `options: {blockedHand: 'one'\|'all', sevenEatsTeam: bool}` | Hôte, dans le salon. |
+| `start` | — | Hôte : lance la partie (les places vides deviennent des bots). Sert aussi pour la revanche. |
+| `to_lobby` | — | Hôte, partie terminée : retour au salon. |
+| `exchange` | `card` | Phase d'échange : carte donnée au partenaire. |
+| `act` | `key` | Joue le coup dont la clé figure dans `me.actions`. |
+| `chat` | `text` | Message dans la discussion. |
+| `ping` | `ts?` | Le serveur répond `pong`. |
+
+## Serveur → client
+
+| `t` | Contenu |
+|---|---|
+| `welcome` | `clientId` (à conserver), `name`, `roomCode` (ou `null`). |
+| `state` | `room`, `game` (ou `null` dans le salon) et `me` (ou `null` pour un spectateur). Envoyé à chaque changement. |
+| `chat` | `message: {from, seat, text, ts, system?}` |
+| `chat_history` | `messages: [...]` |
+| `error` | `message` (en français, à afficher tel quel). |
+| `left` | On a bien quitté la partie. |
+
+### `room`
+
+```jsonc
+{
+  "code": "K7QX2", "status": "lobby" | "playing" | "finished",
+  "options": { "blockedHand": "one", "sevenEatsTeam": true },
+  "youAreHost": true, "yourSeat": 0,
+  "seats": [ { "kind": "human" | "bot" | "empty", "name": "Ginette", "connected": true,
+               "isYou": true, "isHost": true, "autopilot": false } ],
+  "spectators": ["Marcel"]
+}
+```
+
+### `game` (public)
+
+```jsonc
+{
+  "version": 42,                     // +1 à chaque changement
+  "phase": "exchange" | "play" | "over",
+  "dealNo": 3, "cardsThisDeal": 4, "dealer": 1, "turn": 2,
+  "pawns": [[-1, 5, 100, 36], ...],  // par place : -1 enclos, 0..71 piste, 100..103 maison
+  "fresh": [[false, true, ...], ...],// pion protégé sur sa case départ
+  "controlled": [0, 1, 2, 3],        // couleur jouée par chaque place (partenaire quand tout est rentré)
+  "handCounts": [4, 4, 3, 4], "exchanged": [true, false, true, true],
+  "seven": { "card": "7H", "remaining": 4, "used": [[2, 1]] } | null,
+  "lastPlay": { "seat": 2, "card": "7H" } | null,
+  "winner": 0 | 1 | null,            // équipe 0 = places 0 et 2, équipe 1 = places 1 et 3
+  "events": [ ... ],                 // ce qui vient de se passer (pour animer)
+  "log": [ { "seat": 2, "text": "Ginette joue le 7 : avance de 3 et mange Marcel (reste 4)." } ]
+}
+```
+
+Événements : `move {pawn, from, path}` · `capture {pawn, from}` · `swap {a, b, aFrom, bFrom}` · `reset` (7 annulé) · `discard {seat, count}` · `deal` · `exchange` · `win {team}`.
+
+### `me` (privé)
+
+```jsonc
+{
+  "seat": 0, "hand": ["AS", "7H", "QD"], "exchangeCard": null, "received": "KC",
+  "actions": [
+    { "key": "enter|AS", "type": "enter", "card": "AS", "pawn": [0, 0], "to": 0, "path": [0], "captures": [], "label": "Sortir un pion" },
+    { "key": "move|QD|0.1", "type": "move", "card": "QD", "pawn": [0, 1], "steps": 12, "to": 17, "path": [...], "captures": [[1, 2]], "label": "Avancer de 12 · mange 1 pion" },
+    { "key": "swap|JS|0.1|3.0", "type": "swap", "card": "JS", "pawn": [0, 1], "with": [3, 0], "label": "Échanger avec un pion de Réjean" },
+    { "key": "seven|7H|0.1|3", "type": "seven", "card": "7H", "pawn": [0, 1], "steps": 3, "to": 8, "path": [...], "captures": [], "label": "3 pas" },
+    { "key": "seven_cancel", "type": "seven_cancel" },
+    { "key": "discard|9C", "type": "discard", "card": "9C" },
+    { "key": "discard_all", "type": "discard_all" }
+  ]
+}
+```
+
+Le 7 se joue **étape par étape** : chaque clé `seven|…` déplace un pion. Le serveur ne propose que les étapes qui permettent de finir les 7 pas. Tant qu'il reste des pas, `game.seven` est renseigné et c'est toujours au même joueur.
+
+Les cartes sont notées `rang + couleur` : rangs `A 2 … 10 J Q K`, couleurs `S` (pique), `H` (cœur), `D` (carreau), `C` (trèfle).
+
+## HTTP
+
+- `GET /` : le client web.
+- `GET /api/cards` : `{base: "/assets/cards/", files: [...]}`, la liste des images de cartes personnalisées.
+- `GET /health` : renvoie `ok`.
