@@ -164,8 +164,10 @@ export class Board {
     this.drawDefs();
     this.gStatic = el('g', {}, this.svg);
     this.gLabels = el('g', { 'pointer-events': 'none' }, this.svg);
+    this.gRoutes = el('g', { 'pointer-events': 'none' }, this.svg); // chemins du pion choisi, sous les pions
     this.gPawns = el('g', {}, this.svg);
     this.gPath = el('g', { 'pointer-events': 'none' }, this.svg);
+    this.gSteps = el('g', { 'pointer-events': 'none' }, this.svg); // nombres de pas sur les cases traversées
     this.gMarks = el('g', {}, this.svg);
     this.gFx = el('g', { 'pointer-events': 'none' }, this.svg);
     this.targetSig = null;
@@ -183,6 +185,10 @@ export class Board {
     el('stop', { offset: '0%', 'stop-color': '#120a04' }, hole);
     el('stop', { offset: '70%', 'stop-color': '#2b1a0c' }, hole);
     el('stop', { offset: '100%', 'stop-color': '#5a3a1c' }, hole);
+    const halo = el('radialGradient', { id: 'halo' }, defs);
+    el('stop', { offset: '0%', 'stop-color': '#fff3a8', 'stop-opacity': 1 }, halo);
+    el('stop', { offset: '55%', 'stop-color': '#ffd23f', 'stop-opacity': 0.85 }, halo);
+    el('stop', { offset: '100%', 'stop-color': '#ffb300', 'stop-opacity': 0 }, halo);
     SEAT_COLORS.forEach((c, s) => {
       const g = el('radialGradient', { id: `pawn${s}`, cx: '36%', cy: '32%', r: '72%' }, defs);
       el('stop', { offset: '0%', 'stop-color': c.light }, g);
@@ -283,13 +289,19 @@ export class Board {
       this.pawnEls[s] = [];
       for (let i = 0; i < PAWNS; i++) {
         const g = el('g', { class: 'pawn' }, this.gPawns);
+        // Halo doré : affiché quand le pion peut être joué avec la carte choisie (ou survolée).
+        el('circle', { r: PAWN_R + 24, class: 'p-halo', fill: 'url(#halo)' }, g);
         el('ellipse', { cx: 3, cy: 6, rx: 15, ry: 9, fill: 'rgba(40,20,5,.38)' }, g);
         el('circle', { r: PAWN_R + 8, class: 'p-ring' }, g);
-        el('circle', { r: PAWN_R, fill: `url(#pawn${s})`, stroke: SEAT_COLORS[s].dark, 'stroke-width': 2.5 }, g);
-        el('circle', { r: PAWN_R - 6, fill: 'none', stroke: 'rgba(255,255,255,.28)', 'stroke-width': 2 }, g);
-        el('circle', { cx: -5, cy: -6, r: 4, fill: 'rgba(255,255,255,.65)' }, g);
-        const shield = el('g', { class: 'p-shield', transform: 'translate(13 -14)' }, g);
-        el('path', { d: 'M0-9 7-6v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10v-5z', fill: '#fff', stroke: '#2b2b2b', 'stroke-width': 2 }, shield);
+        const body = el('g', { class: 'p-body' }, g);
+        el('circle', { r: PAWN_R, fill: `url(#pawn${s})`, stroke: SEAT_COLORS[s].dark, 'stroke-width': 2.5 }, body);
+        el('circle', { r: PAWN_R - 6, fill: 'none', stroke: 'rgba(255,255,255,.28)', 'stroke-width': 2 }, body);
+        el('circle', { cx: -5, cy: -6, r: 4, fill: 'rgba(255,255,255,.65)' }, body);
+        // Pion protégé (il vient de sortir) : petit écu blanc bordé, au cœur de la couleur du joueur.
+        const shield = el('g', { class: 'p-shield', transform: 'translate(15 -15) scale(1.3)' }, body);
+        const SHIELD = 'M0-9 7-6v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10v-5z';
+        el('path', { d: SHIELD, fill: '#fffaf0', stroke: '#2b1a0c', 'stroke-width': 2, 'stroke-linejoin': 'round' }, shield);
+        el('path', { d: SHIELD, fill: SEAT_COLORS[s].main, transform: 'translate(0 0.6) scale(0.5)' }, shield);
         const cross = el('g', { class: 'p-cross', stroke: '#ff3b3b', 'stroke-width': 5, 'stroke-linecap': 'round' }, g);
         el('line', { x1: -9, y1: -9, x2: 9, y2: 9 }, cross);
         el('line', { x1: 9, y1: -9, x2: -9, y2: 9 }, cross);
@@ -458,15 +470,48 @@ export class Board {
    *       targets:[{key, owner, idx, pos, label, ghost}], path:{owner, idx, path:[pos]} }
    */
   setMarks(m = {}) {
+    // Tant qu'une carte est choisie, les pions qui ne peuvent pas bouger s'estompent.
+    this.gPawns.classList.toggle('choosing', (m.movable?.size ?? 0) > 0);
     for (let s = 0; s < SEATS; s++)
       for (let i = 0; i < PAWNS; i++) {
         const r = `${s}.${i}`;
         const cl = this.pawnEls[s][i].classList;
         cl.toggle('movable', !!m.movable?.has(r));
+        cl.toggle('hint', !!m.hint?.has(r) && !m.movable?.has(r));
         cl.toggle('selected', m.selected === r);
         cl.toggle('swap-target', !!m.swapTargets?.has(r));
         cl.toggle('capture', !!m.captures?.has(r));
       }
+    // Chemins possibles du pion choisi : un trait relie le pion à chaque case d'arrivée en suivant les cases
+    // traversées (par exemple un 7 qui passe à côté d'une maison pleine et repart sur la piste).
+    this.gRoutes.textContent = '';
+    this.gSteps.textContent = '';
+    const seen = new Set();
+    // Sur les cases seulement traversées, un petit chiffre donne le nombre de pas ; les cases d'arrivée ont déjà le leur.
+    const arrivals = new Set((m.targets ?? []).filter((t) => !t.ghost).map((t) => t.pos));
+    for (const { owner, idx, path } of m.paths ?? []) {
+      let prevKey = 'pion';
+      let prev = this.posXY(owner, idx, this.pawns[owner][idx]);
+      path.forEach((p, n) => {
+        const q = this.posXY(owner, idx, p);
+        const seg = `${prevKey}>${p}`;
+        if (!seen.has(seg)) {
+          seen.add(seg);
+          el('line', { x1: prev[0], y1: prev[1], x2: q[0], y2: q[1], class: 'route' }, this.gRoutes);
+        }
+        if (n < path.length - 1 && !seen.has(p)) {
+          seen.add(p);
+          if (!arrivals.has(p)) {
+            const g = el('g', { class: 'route-step', transform: `translate(${q[0].toFixed(1)} ${q[1].toFixed(1)})` }, this.gSteps);
+            el('circle', { r: 12 }, g);
+            const tx = el('text', { 'text-anchor': 'middle', dy: '0.35em' }, g);
+            tx.textContent = String(n + 1);
+          }
+        }
+        prevKey = String(p);
+        prev = q;
+      });
+    }
     this.gPath.textContent = '';
     if (m.path) {
       const { owner, idx, path } = m.path;

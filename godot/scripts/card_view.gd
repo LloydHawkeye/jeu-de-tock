@@ -4,6 +4,7 @@ extends Control
 const D = preload("res://scripts/tock_data.gd")
 
 signal pressed(card_id: String)
+signal hovered(card_id: String, on: bool)
 
 var card_id := ""
 var texture: Texture2D = null
@@ -35,11 +36,13 @@ func setup(id: String, tex: Texture2D = null) -> void:
 
 func _on_enter() -> void:
 	_hover = true
+	hovered.emit(card_id, true)
 	queue_redraw()
 
 
 func _on_exit() -> void:
 	_hover = false
+	hovered.emit(card_id, false)
 	queue_redraw()
 
 

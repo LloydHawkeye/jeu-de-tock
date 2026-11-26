@@ -57,11 +57,13 @@ const S = {
   me: null,
   chat: [],
   autoJoin: (params.get('room') || '').toUpperCase(),
+  serverInfo: { publicUrl: null, lanUrls: [] },
 };
 const ui = {
   screen: 'home',
   selectedCard: null,
   selectedPawn: null,
+  hoverCard: null,
   hoverPawn: null,
   hoverTarget: null,
   busy: false,
@@ -70,6 +72,7 @@ const ui = {
   sentExchangeDeal: null,
   sentActVersion: -1,
   winShownFor: null,
+  gameSerial: 0, // augmente à chaque nouvelle partie reçue
 };
 
 const net = new Net(WS_URL);
@@ -149,6 +152,10 @@ function onMessage(msg) {
     case 'state':
       enqueue(msg);
       break;
+    case 'server_info':
+      S.serverInfo = { publicUrl: msg.publicUrl || null, lanUrls: msg.lanUrls || [], host: msg.host || 'node' };
+      if (ui.screen === 'lobby') renderLobby();
+      break;
     case 'chat':
       S.chat.push(msg.message);
       if (S.chat.length > 80) S.chat.shift();
@@ -170,6 +177,7 @@ function onMessage(msg) {
     case 'left':
       S.room = S.game = S.me = null;
       S.chat = [];
+      forgetSent();
       history.replaceState(null, '', urlFor(null));
       render();
       break;
@@ -207,6 +215,9 @@ async function processQueue() {
     }
     board.setView(mySeat());
     const g = msg.game;
+    // Nouvelle partie (autre salon, revanche, partie relancée après « Quitter ») : les numéros de donne
+    // et de version repartent de zéro, donc on oublie ce qui a été envoyé dans la partie d'avant.
+    if (g && (!prev || prevRoom?.code !== S.room?.code || g.version < prev.version)) forgetSent();
     const animate =
       prev &&
       g &&
@@ -233,6 +244,27 @@ async function processQueue() {
   processing = false;
 }
 
+const BOT_LEVELS = ['facile', 'moyen', 'fort'];
+
+/** Joueur qui commence la donne en cours (à gauche du donneur ; il change à chaque donne). */
+const starter = () => (S.game.dealer + 1) % 4;
+
+/** Bandeau au milieu du plateau, qui s'efface tout seul. */
+function showBanner(title, sub = '') {
+  const el = $('#board-banner');
+  el.querySelector('b').textContent = title;
+  el.querySelector('span').textContent = sub;
+  el.classList.remove('show');
+  void el.offsetWidth; // relance l'animation
+  el.classList.add('show');
+}
+
+function forgetSent() {
+  ui.sentExchangeDeal = null;
+  ui.sentActVersion = -1;
+  ui.gameSerial++;
+}
+
 function afterState(prev) {
   const g = S.game;
   if (!g) {
@@ -242,16 +274,23 @@ function afterState(prev) {
   if (!prev || prev.version !== g.version) {
     ui.selectedCard = null;
     ui.selectedPawn = null;
-    ui.hoverPawn = ui.hoverTarget = null;
+    ui.hoverCard = ui.hoverPawn = ui.hoverTarget = null;
   }
   const seat = mySeat();
+  // Nouvelle donne : qui commencera (le premier joueur tourne à chaque donne) et paquet rebattu.
+  if (g.phase === 'exchange' && (!prev || prev.dealNo !== g.dealNo)) {
+    const fresh = g.deckCount + 4 * g.cardsThisDeal === 52;
+    const title = g.dealNo === 1 ? 'Première donne' : fresh ? 'Paquet rebattu' : 'Nouvelle donne';
+    showBanner(title, `${g.cardsThisDeal} cartes · ${starter() === seat ? 'tu commences' : `${seatName(starter())} commence`}`);
+  }
+  const got = prev && prev.phase === 'exchange' && g.phase === 'play' && S.me?.received
+    ? `${seatName(partnerOf(seat))} t'a donné : ${cardName(S.me.received)}`
+    : '';
   if (seat !== null && g.phase === 'play' && g.turn === seat && (!prev || prev.turn !== seat || prev.phase !== 'play')) {
     sfx('turn');
+    showBanner('À toi de jouer !', got);
     if (document.hidden) document.title = '● À toi de jouer ! — Tock';
-  }
-  if (prev && prev.phase === 'exchange' && g.phase === 'play' && S.me?.received) {
-    toast(`${seatName(partnerOf(seat))} t'a donné : ${cardName(S.me.received)}`, 'good');
-  }
+  } else if (got) showBanner('Carte reçue', got);
   if (g.phase === 'over' && prev && prev.phase !== 'over') sfx('win');
 }
 
@@ -364,10 +403,46 @@ function renderHome() {
   renderConn();
 }
 
+// ------------------------------------------------------------------------ invitations
+const isLocalPage = () => ['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname);
+
+/** Adresse de base à donner aux amis : tunnel cloudflared, sinon réseau local, sinon la page actuelle. */
+function inviteBase() {
+  if (S.serverInfo.publicUrl) return S.serverInfo.publicUrl.replace(/\/$/, '');
+  if (!SERVER && isLocalPage() && S.serverInfo.lanUrls.length) return S.serverInfo.lanUrls[0];
+  return SERVER ? HTTP_BASE : location.origin;
+}
+function webInviteLink(code) {
+  if (SERVER && !S.serverInfo.publicUrl)
+    return `${location.origin}${location.pathname}?server=${encodeURIComponent(SERVER)}&room=${code}`;
+  return `${inviteBase()}/?room=${code}`;
+}
+function godotAddress() {
+  if (SERVER && !S.serverInfo.publicUrl) return SERVER;
+  return `${inviteBase().replace(/^http/, 'ws')}/ws`;
+}
+async function copyText(text, what) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(`${what} copié !`, 'good');
+  } catch {
+    prompt('Copie ce texte :', text);
+  }
+}
+
 // ------------------------------------------------------------------------ salon
 function renderLobby() {
   const room = S.room;
   $('#lobby-code').textContent = room.code;
+  $('#invite-web').textContent = webInviteLink(room.code);
+  $('#invite-godot').textContent = godotAddress();
+  $('#invite-hint').textContent = S.serverInfo.publicUrl
+    ? `Lien Internet (tunnel cloudflared) : il marche tant que ${S.serverInfo.host === 'godot' ? "le jeu Godot de l'hôte" : 'la fenêtre du serveur'} reste ouvert${S.serverInfo.host === 'godot' ? '' : 'e'}, et change à chaque lancement.`
+    : isLocalPage() && !SERVER
+      ? S.serverInfo.lanUrls.length
+        ? `Ce lien marche pour les joueurs sur le même Wi-Fi. Pour jouer par Internet, ${S.serverInfo.host === 'godot' ? "ouvre l'accès Internet dans le jeu Godot" : 'lance jouer-en-ligne.bat'}.`
+        : 'Pour inviter des amis, lance jouer-en-ligne.bat (Internet) ou jouer-en-local.bat (même Wi-Fi).'
+      : '';
   const host = room.youAreHost;
   const order = [0, 2, 1, 3];
   $('#lobby-seats').innerHTML = order
@@ -384,9 +459,15 @@ function renderLobby() {
         const tags = [];
         if (st.isYou) tags.push('<span class="tag gold">toi</span>');
         if (st.isHost) tags.push('<span class="tag">hôte</span>');
-        if (st.kind === 'bot') tags.push('<span class="tag">bot</span>');
+        if (st.kind === 'bot') tags.push(`<span class="tag">bot ${esc(st.level || 'moyen')}</span>`);
         if (st.kind === 'human' && !st.connected) tags.push('<span class="tag off">déconnecté</span>');
         body = `<div class="seat-name">${st.kind === 'bot' ? '🤖 ' : ''}${esc(st.name)} ${tags.join(' ')}</div>`;
+        if (host && st.kind === 'bot') {
+          // Un clic passe au niveau suivant : facile → moyen → fort.
+          const lvl = st.level || 'moyen';
+          const next = BOT_LEVELS[(BOT_LEVELS.indexOf(lvl) + 1) % BOT_LEVELS.length];
+          btns.push(`<button class="btn small" data-level="${s}" data-next="${next}" title="Facile : se trompe souvent. Moyen : se trompe parfois. Fort : joue toujours le meilleur coup qu'il voit. Un bot ne voit que ses propres cartes et le plateau, jamais les tiennes.">Niveau : ${lvl}</button>`);
+        }
         if (host && !st.isYou) btns.push(`<button class="btn small ghost" data-clear="${s}">Retirer</button>`);
       }
       return `<div class="seat-card ${st.kind === 'empty' ? 'empty' : ''} ${st.isYou ? 'you' : ''}" style="--c:${col.main}">
@@ -404,16 +485,22 @@ function renderLobby() {
        <div class="opt-group"><b>Si aucune carte n'est jouable, le joueur défausse…</b>
          <div class="choices">
            <label><input type="radio" name="opt-blocked" value="one" ${o.blockedHand === 'one' ? 'checked' : ''}> une carte</label>
-           <label><input type="radio" name="opt-blocked" value="all" ${o.blockedHand === 'all' ? 'checked' : ''}> toute sa main</label>
+           <label title="Seulement quand il n'a aucun pion sur la piste : il ne pourrait plus jouer de la donne. Gêné un moment par un pion, il ne défausse qu'une carte."><input type="radio" name="opt-blocked" value="all" ${o.blockedHand === 'all' ? 'checked' : ''}> toute sa main, s'il n'a aucun pion en jeu</label>
+         </div></div>
+       <div class="opt-group"><b>Distribution des cartes</b>
+         <div class="choices">
+           <label><input type="radio" name="opt-deal" value="five" ${o.dealMode !== 'classic' ? 'checked' : ''}> toujours 5 (la dernière donne du paquet en a 3)</label>
+           <label><input type="radio" name="opt-deal" value="classic" ${o.dealMode === 'classic' ? 'checked' : ''}> 5, puis 4, puis 4 (classique)</label>
          </div></div>`
     : `<div class="opt"><span><b>Le 7 ${o.sevenEatsTeam ? 'mange tous les pions, même ceux de ton équipe' : 'ne mange que les adversaires'}</b></span></div>
-       <div class="opt"><span><b>Joueur bloqué : il défausse ${o.blockedHand === 'all' ? 'toute sa main' : 'une carte'}</b></span></div>`;
+       <div class="opt"><span><b>Joueur bloqué : il défausse ${o.blockedHand === 'all' ? "toute sa main s'il n'a aucun pion en jeu, sinon une carte" : 'une carte'}</b></span></div>
+       <div class="opt"><span><b>Distribution : ${o.dealMode === 'classic' ? '5, puis 4, puis 4 cartes' : 'toujours 5 cartes'}</b></span></div>`;
 
   const free = room.seats.filter((s) => s.kind === 'empty').length;
   $('#btn-start').classList.toggle('hidden', !host);
   $('#lobby-hint').textContent = host
     ? free
-      ? `${free} place${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''} : ${free > 1 ? 'elles seront prises' : 'elle sera prise'} par des bots.`
+      ? `${free} place${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''} : ${free > 1 ? 'elles seront prises' : 'elle sera prise'} par des bots de niveau moyen.`
       : 'Tout le monde est là !'
     : "En attente du lancement de la partie par l'hôte…";
   if (room.spectators?.length) $('#lobby-hint').textContent += ` Spectateurs : ${room.spectators.join(', ')}.`;
@@ -425,11 +512,20 @@ $('#lobby-seats').addEventListener('click', (e) => {
   if (b.dataset.sit) send({ t: 'sit', seat: +b.dataset.sit });
   if (b.dataset.bot) send({ t: 'add_bot', seat: +b.dataset.bot });
   if (b.dataset.clear) send({ t: 'clear_seat', seat: +b.dataset.clear });
+  if (b.dataset.level) send({ t: 'bot_level', seat: +b.dataset.level, level: b.dataset.next });
 });
 $('#lobby-options').addEventListener('change', () => {
   const seven = $('#opt-seven');
   const blocked = $('input[name="opt-blocked"]:checked');
-  send({ t: 'options', options: { sevenEatsTeam: seven ? seven.checked : true, blockedHand: blocked ? blocked.value : 'one' } });
+  const deal = $('input[name="opt-deal"]:checked');
+  send({
+    t: 'options',
+    options: {
+      sevenEatsTeam: seven ? seven.checked : true,
+      blockedHand: blocked ? blocked.value : 'one',
+      dealMode: deal ? deal.value : 'five',
+    },
+  });
 });
 
 // ------------------------------------------------------------------------ partie
@@ -446,6 +542,7 @@ function renderGame() {
     subs: room.seats.map((s, i) => {
       if (s.kind === 'human' && !s.connected) return s.autopilot ? 'pilote auto' : 'déconnecté';
       if (g.controlled[i] !== i) return `joue ${SEAT_COLORS[g.controlled[i]].name}`;
+      if (g.phase === 'exchange' && i === starter()) return 'commence';
       return '';
     }),
     turn: g.phase === 'play' ? g.turn : null,
@@ -471,8 +568,9 @@ function renderPlayers() {
         const home = g.pawns[s].filter(isHome).length;
         const tags = [];
         if (st.isYou) tags.push('toi');
-        if (st.kind === 'bot') tags.push('bot');
+        if (st.kind === 'bot') tags.push(`bot ${st.level || 'moyen'}`);
         if (st.kind === 'human' && !st.connected) tags.push(st.autopilot ? 'pilote auto' : 'déconnecté');
+        if (g.phase === 'exchange' && s === starter()) tags.push('commence');
         let info = `${g.handCounts[s]} 🂠 · 🏠 ${home}/4`;
         if (g.phase === 'exchange') info = g.exchanged[s] ? 'carte donnée ✓' : 'choisit…';
         const sub = g.controlled[s] !== s ? `<div class="sub">joue les pions de ${esc(seatName(g.controlled[s]))}</div>` : '';
@@ -546,6 +644,15 @@ function renderHand() {
       el.appendChild(b);
     }
     el.addEventListener('click', () => onCardClick(c));
+    // Survol d'une carte jouable : on montre déjà les pions qu'elle peut déplacer.
+    el.addEventListener('pointerenter', () => {
+      ui.hoverCard = c;
+      renderMarks();
+    });
+    el.addEventListener('pointerleave', () => {
+      if (ui.hoverCard === c) ui.hoverCard = null;
+      renderMarks();
+    });
     hand.appendChild(el);
   }
 }
@@ -576,12 +683,13 @@ function renderPrompt() {
   if (g.phase === 'over') {
     html = `Victoire de l'équipe ${who(g.winner)} &amp; ${who(g.winner + 2)} !`;
   } else if (seat === null) {
-    html = g.phase === 'exchange' ? 'Échange des cartes entre partenaires…' : `Au tour de ${who(g.turn)}…`;
+    html = g.phase === 'exchange' ? `Échange des cartes entre partenaires… puis ${who(starter())} commence.` : `Au tour de ${who(g.turn)}…`;
   } else if (g.phase === 'exchange') {
-    if (me.exchangeCard || ui.sentExchangeDeal === g.dealNo) html = `Carte donnée à ${who(partnerOf(seat))}. En attente des autres…`;
+    const next = starter() === seat ? ' Ensuite, <b>c’est toi</b> qui commences.' : ` Ensuite, ${who(starter())} commence.`;
+    if (me.exchangeCard || ui.sentExchangeDeal === g.dealNo) html = `Carte donnée à ${who(partnerOf(seat))}.${next}`;
     else {
       mine = true;
-      html = `Choisis une carte à donner à ton partenaire ${who(partnerOf(seat))}.`;
+      html = `Choisis une carte à donner à ton partenaire ${who(partnerOf(seat))}.${next}`;
       if (ui.selectedCard) add(button(`Donner ${cardName(ui.selectedCard)}`, () => giveCard(ui.selectedCard), 'primary'));
     }
   } else if (g.turn !== seat) {
@@ -614,16 +722,15 @@ function renderPrompt() {
           html = 'Valet : clique sur le pion à échanger.';
           sel.forEach((a) => add(button(`↔ ${SEAT_COLORS[a.with[0]].name}`, () => act(a))));
         } else {
-          html = '7 : combien de pas pour ce pion ?';
+          html =
+            rankOf(card) === '7'
+              ? '7 : combien de pas pour ce pion ? (ou clique sur la case d’arrivée)'
+              : `${cardName(card)} : entrer dans la maison, ou passer devant et continuer sur la piste ?`;
           sel.forEach((a) => add(button(a.label, () => act(a))));
         }
       } else if (rankOf(card) === 'J') html = `${cardName(card)} : choisis un de tes pions à échanger.`;
       else if (rankOf(card) === '7') html = `${cardName(card)} : choisis le premier pion à avancer (le 7 se répartit).`;
-      else html = `${cardName(card)} — ${powerText(card)} : clique sur un pion.`;
-      add(button('Changer de carte', () => {
-        ui.selectedCard = ui.selectedPawn = null;
-        renderGame();
-      }, 'ghost'));
+      else html = `${cardName(card)} — ${powerText(card)} : clique sur un pion en surbrillance.`;
     }
   }
   text.innerHTML = html;
@@ -633,17 +740,28 @@ function renderPrompt() {
 function renderMarks() {
   if (ui.busy || !S.game) return board.setMarks({});
   const g = S.game;
-  const m = { movable: new Set(), selected: ui.selectedPawn, swapTargets: new Set(), captures: new Set(), targets: [], path: null };
+  const m = { movable: new Set(), hint: new Set(), selected: ui.selectedPawn, swapTargets: new Set(), captures: new Set(), targets: [], path: null, paths: [] };
   const ch = choices();
-  for (const a of ch) {
-    if (a.type === 'enter') g.pawns[a.pawn[0]].forEach((p, j) => p === BASE && m.movable.add(`${a.pawn[0]}.${j}`));
-    else if (a.pawn) m.movable.add(refStr(a.pawn));
-  }
+  const pawnsOf = (list, set) => {
+    for (const a of list) {
+      if (a.type === 'enter') g.pawns[a.pawn[0]].forEach((p, j) => p === BASE && set.add(`${a.pawn[0]}.${j}`));
+      else if (a.pawn) set.add(refStr(a.pawn));
+    }
+  };
+  pawnsOf(ch, m.movable);
+  // Sortie possible : la case départ devient une cible cliquable (en plus des pions de l'enclos).
+  for (const a of ch)
+    if (a.type === 'enter') m.targets.push({ key: a.key, owner: a.pawn[0], idx: a.pawn[1], pos: a.to, label: '' });
+  if (!ui.selectedCard && !g.seven && ui.hoverCard)
+    pawnsOf(actions().filter((a) => a.card === ui.hoverCard && a.type !== 'discard'), m.hint);
   if (ui.selectedPawn) {
     for (const a of ch) {
       if (!a.pawn || refStr(a.pawn) !== ui.selectedPawn) continue;
       if (a.type === 'swap') m.swapTargets.add(refStr(a.with));
-      else if (a.type !== 'enter') m.targets.push({ key: a.key, owner: a.pawn[0], idx: a.pawn[1], pos: a.to, label: a.type === 'seven' ? String(a.steps) : '' });
+      else if (a.type !== 'enter') {
+        m.targets.push({ key: a.key, owner: a.pawn[0], idx: a.pawn[1], pos: a.to, label: a.type === 'seven' ? String(a.steps) : '' });
+        m.paths.push({ owner: a.pawn[0], idx: a.pawn[1], path: a.path || [] }); // tracé du chemin jusqu'à cette case
+      }
     }
   }
   // Aperçu au survol : trajet, case d'arrivée et pions mangés.
@@ -673,7 +791,7 @@ function renderMarks() {
 function renderWin() {
   const g = S.game;
   const ov = $('#overlay-win');
-  const show = g.phase === 'over' && ui.winShownFor !== `${S.room.code}:${g.dealNo}:${g.version}:closed`;
+  const show = g.phase === 'over' && ui.winShownFor !== `${ui.gameSerial}:${g.version}:closed`;
   ov.classList.toggle('hidden', !show);
   if (!show) return;
   const team = g.winner;
@@ -692,7 +810,7 @@ function renderWin() {
     box.appendChild(p);
   }
   box.appendChild(button('Voir le plateau', () => {
-    ui.winShownFor = `${S.room.code}:${g.dealNo}:${g.version}:closed`;
+    ui.winShownFor = `${ui.gameSerial}:${g.version}:closed`;
     renderWin();
   }, 'ghost'));
 }
@@ -758,15 +876,8 @@ $('#btn-resume').addEventListener('click', () => {
   tabStore.set('tock.clientId', last.clientId);
   location.href = urlFor(null);
 });
-$('#btn-copy-link').addEventListener('click', async () => {
-  const url = `${location.origin}${urlFor(S.room.code)}`;
-  try {
-    await navigator.clipboard.writeText(url);
-    toast('Lien copié ! Envoie-le à tes amis.', 'good');
-  } catch {
-    prompt('Copie ce lien :', url);
-  }
-});
+$('#btn-copy-web').addEventListener('click', () => copyText(webInviteLink(S.room.code), 'Lien'));
+$('#btn-copy-godot').addEventListener('click', () => copyText(godotAddress(), 'Adresse Godot'));
 $('#btn-start').addEventListener('click', () => send({ t: 'start' }));
 $('#btn-leave-lobby').addEventListener('click', () => send({ t: 'leave' }));
 $('#btn-leave-game').addEventListener('click', () => {
@@ -809,7 +920,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 // Accès console pour les tests (le serveur reste seul juge des coups).
-window.tockDebug = { S, ui, actions, act, giveCard, send };
+window.tockDebug = { S, ui, actions, act, giveCard, send, board };
 
 // ======================================================================== démarrage
 $('#home-name').value = S.name;

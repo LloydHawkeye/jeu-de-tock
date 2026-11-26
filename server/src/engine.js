@@ -48,6 +48,8 @@ export const DEFAULT_OPTIONS = Object.freeze({
   blockedHand: 'one',
   /** true : le 7 mange tous les pions sur son passage, y compris ceux de son équipe. */
   sevenEatsTeam: true,
+  /** 'classic' : donnes de 5, 4, 4 cartes ; 'five' : toujours 5 cartes (la dernière donne du paquet en a moins). */
+  dealMode: 'five', // « toujours 5 cartes » (5, 5 puis 3) ; 'classic' : 5, 4, 4
 });
 
 export class RuleError extends Error {
@@ -77,6 +79,7 @@ export function normalizeOptions(o = {}) {
   return {
     blockedHand: o && o.blockedHand === 'all' ? 'all' : 'one',
     sevenEatsTeam: !(o && o.sevenEatsTeam === false),
+    dealMode: o && o.dealMode === 'classic' ? 'classic' : 'five',
   };
 }
 
@@ -190,7 +193,11 @@ function walkTrack(b, occ, s, from, n, dir, mode, landsHere) {
 }
 
 /** Simule l'avancée du pion (s,i) de n cases. Renvoie {to, path, captures} ou null si impossible. */
-export function simForward(b, s, i, n, mode = 'normal') {
+/**
+ * Avance de n cases. `route` : 'auto' (entre dans la maison si le compte tombe juste, sinon continue sur la
+ * piste), 'home' (seulement en entrant dans la maison) ou 'track' (passe devant sa maison et reste sur la piste).
+ */
+export function simForward(b, s, i, n, mode = 'normal', route = 'auto') {
   const from = b.pawns[s][i];
   if (from === BASE || n <= 0) return null;
 
@@ -209,8 +216,8 @@ export function simForward(b, s, i, n, mode = 'normal') {
 
   const occ = occupancy(b);
   const toPieu = mod(PIEU_REL - rel(s, from), TRACK); // cases à parcourir pour atteindre le pieu
-  if (n > toPieu) {
-    // Le pion passe devant son entrée : il rentre s'il a le compte exact (sinon il refait un tour).
+  if (n > toPieu && route !== 'track') {
+    // Le pion passe devant son entrée : il peut rentrer s'il a le compte exact (sinon il refait un tour).
     const k = n - toPieu - 1;
     let fits = k < HOME_SIZE;
     for (let h = 0; fits && h <= k; h++) if (homeOccupied(b, s, h)) fits = false;
@@ -222,7 +229,23 @@ export function simForward(b, s, i, n, mode = 'normal') {
       return res;
     }
   }
+  if (route === 'home') return null;
   return walkTrack(b, occ, s, from, n, 1, mode, true);
+}
+
+/**
+ * Façons d'avancer de n cases : entrer dans la maison quand le compte tombe juste, et aussi, au choix,
+ * passer devant sa maison et continuer sur la piste (piste: true).
+ */
+export function forwardOptions(b, s, i, n, mode = 'normal') {
+  const first = simForward(b, s, i, n, mode);
+  if (!first) return [];
+  const out = [{ res: first, piste: false }];
+  if (isHome(first.to) && !isHome(b.pawns[s][i])) {
+    const alt = simForward(b, s, i, n, mode, 'track');
+    if (alt) out.push({ res: alt, piste: true });
+  }
+  return out;
 }
 
 /** Simule le recul (carte 4). Interdit dans la maison ; on n'entre jamais en maison à reculons. */
@@ -290,12 +313,12 @@ export function canCompleteSeven(b, seat, remaining, used, mode) {
   for (let i = 0; i < PAWNS; i++) {
     if (isUsed(used, cs, i)) continue;
     for (let k = remaining; k >= 1; k--) {
-      const res = simForward(b, cs, i, k, mode);
-      if (!res) continue;
-      if (k === remaining) return true;
-      const nb = cloneBoard(b);
-      applySim(nb, cs, i, res, false);
-      if (canCompleteSeven(nb, seat, remaining - k, [...used, [cs, i]], mode)) return true;
+      for (const { res } of forwardOptions(b, cs, i, k, mode)) {
+        if (k === remaining) return true;
+        const nb = cloneBoard(b);
+        applySim(nb, cs, i, res, false);
+        if (canCompleteSeven(nb, seat, remaining - k, [...used, [cs, i]], mode)) return true;
+      }
     }
   }
   return false;
@@ -309,15 +332,15 @@ export function sevenOptions(b, seat, remaining, used, opts) {
   for (let i = 0; i < PAWNS; i++) {
     if (isUsed(used, cs, i)) continue;
     for (let k = 1; k <= remaining; k++) {
-      const res = simForward(b, cs, i, k, mode);
-      if (!res) continue;
-      if (k < remaining) {
-        const nb = cloneBoard(b);
-        applySim(nb, cs, i, res, false);
-        if (!teamDone(nb, seat) && !canCompleteSeven(nb, seat, remaining - k, [...used, [cs, i]], mode))
-          continue;
+      for (const { res, piste } of forwardOptions(b, cs, i, k, mode)) {
+        if (k < remaining) {
+          const nb = cloneBoard(b);
+          applySim(nb, cs, i, res, false);
+          if (!teamDone(nb, seat) && !canCompleteSeven(nb, seat, remaining - k, [...used, [cs, i]], mode))
+            continue;
+        }
+        out.push({ pawn: [cs, i], steps: k, piste, ...res });
       }
-      out.push({ pawn: [cs, i], steps: k, ...res });
     }
   }
   return out;
@@ -334,7 +357,7 @@ function capLabel(captures) {
 
 function sevenAction(card, o) {
   return {
-    key: `seven|${card}|${ref(o.pawn[0], o.pawn[1])}|${o.steps}`,
+    key: `seven|${card}|${ref(o.pawn[0], o.pawn[1])}|${o.steps}${o.piste ? '|piste' : ''}`,
     type: 'seven',
     card,
     pawn: o.pawn,
@@ -342,7 +365,7 @@ function sevenAction(card, o) {
     to: o.to,
     path: o.path,
     captures: o.captures,
-    label: `${o.steps} pas${isHome(o.to) ? ' → maison' : ''}${capLabel(o.captures)}`,
+    label: `${o.steps} pas${isHome(o.to) ? ' → maison' : o.piste ? ' · passe devant sa maison' : ''}${capLabel(o.captures)}`,
   };
 }
 
@@ -372,16 +395,16 @@ export function cardActions(state, seat, card) {
   }
   if (pw.move) {
     for (let i = 0; i < PAWNS; i++) {
-      const res = simForward(b, cs, i, pw.move, 'normal');
-      if (res)
+      // Quand le compte tombe juste, deux coups : entrer dans la maison, ou passer devant (clé « |piste »).
+      for (const { res, piste } of forwardOptions(b, cs, i, pw.move, 'normal'))
         out.push({
-          key: `move|${card}|${ref(cs, i)}`,
+          key: `move|${card}|${ref(cs, i)}${piste ? '|piste' : ''}`,
           type: 'move',
           card,
           pawn: [cs, i],
           steps: pw.move,
           ...res,
-          label: `Avancer de ${pw.move}${isHome(res.to) ? ' → maison' : ''}${capLabel(res.captures)}`,
+          label: `Avancer de ${pw.move}${isHome(res.to) ? ' → maison' : piste ? ' · passe devant sa maison' : ''}${capLabel(res.captures)}`,
         });
     }
   }
@@ -420,6 +443,15 @@ export function cardActions(state, seat, card) {
   return out;
 }
 
+/**
+ * Le joueur ne pourra plus rien jouer de toute la donne : aucun pion sur la piste, et personne ne pourra
+ * lui en sortir un (il ne joue pas pour son partenaire, et son partenaire ne joue pas ses pions).
+ * Un joueur seulement gêné un moment (un pion devant lui) n'est pas dans ce cas.
+ */
+export function cannotPlayThisDeal(b, seat) {
+  return controlledSeat(b, seat) === seat && controlledSeat(b, partnerOf(seat)) !== seat && !b.pawns[seat].some(isTrack);
+}
+
 /** Liste des coups légaux du joueur `seat` (vide si ce n'est pas son tour). */
 export function legalActions(state, seat) {
   if (state.phase !== 'play' || state.turn !== seat) return [];
@@ -435,7 +467,8 @@ export function legalActions(state, seat) {
   const acts = [];
   for (const card of hand) acts.push(...cardActions(state, seat, card));
   if (acts.length) return acts;
-  if (state.options.blockedHand === 'all')
+  // Option « toute la main » : seulement quand il ne pourra plus jouer de la donne ; sinon une carte.
+  if (state.options.blockedHand === 'all' && cannotPlayThisDeal(state.board, seat))
     return [{ key: 'discard_all', type: 'discard_all', label: 'Défausser toute ma main' }];
   return hand.map((card) => ({ key: `discard|${card}`, type: 'discard', card, label: 'Défausser cette carte' }));
 }
@@ -460,6 +493,7 @@ export function createGame({ options = {}, seed, dealer } = {}) {
     dealer: 0,
     cycle: 0,
     dealNo: 0,
+    cardsThisDeal: 0,
     phase: 'exchange',
     exchange: [null, null, null, null],
     received: [null, null, null, null],
@@ -477,11 +511,22 @@ export function createGame({ options = {}, seed, dealer } = {}) {
 }
 
 function startDeal(state) {
-  if (state.cycle === 0) {
-    state.deck = shuffle(state, fullDeck());
-    state.discard = [];
+  let n;
+  if (state.options.dealMode === 'five') {
+    // Toujours 5 cartes ; quand le paquet s'épuise, la dernière donne en a moins (52 = 5 + 5 + 3).
+    if (state.deck.length < SEATS) {
+      state.deck = shuffle(state, fullDeck());
+      state.discard = [];
+    }
+    n = Math.min(5, Math.floor(state.deck.length / SEATS));
+  } else {
+    if (state.cycle === 0) {
+      state.deck = shuffle(state, fullDeck());
+      state.discard = [];
+    }
+    n = DEAL_SIZES[state.cycle];
   }
-  const n = DEAL_SIZES[state.cycle];
+  state.cardsThisDeal = n;
   for (let r = 0; r < n; r++)
     for (let k = 1; k <= SEATS; k++) state.hands[(state.dealer + k) % SEATS].push(state.deck.pop());
   state.dealNo += 1;
@@ -565,6 +610,7 @@ function moveText(seat, cs, a) {
   else t = `avance de ${a.steps}`;
   if (cs !== seat) t += ` (pion de {p${cs}})`;
   if (isHome(a.to)) t += ' et rentre à la maison';
+  else if (a.key.endsWith('|piste')) t += ' en passant devant sa maison';
   if (a.captures.length) t += ` et mange ${a.captures.map(([s]) => `{p${s}}`).join(', ')}`;
   return t;
 }
@@ -671,7 +717,7 @@ export function publicState(state, logCount = 40) {
     version: state.version,
     phase: state.phase,
     dealNo: state.dealNo,
-    cardsThisDeal: DEAL_SIZES[state.cycle],
+    cardsThisDeal: state.cardsThisDeal,
     dealer: state.dealer,
     turn: state.turn,
     pawns: state.board.pawns.map((a) => a.slice()),

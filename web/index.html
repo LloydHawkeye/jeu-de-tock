@@ -52,11 +52,24 @@
             <div id="lobby-code" class="room-code">-----</div>
           </div>
           <div class="lobby-head-actions">
-            <button id="btn-copy-link" class="btn" type="button">Copier le lien</button>
             <button class="btn ghost" type="button" data-open-rules>Règles</button>
             <button id="btn-leave-lobby" class="btn ghost" type="button">Quitter</button>
           </div>
         </header>
+
+        <div class="panel invite" id="lobby-invite">
+          <div class="invite-row">
+            <span class="invite-label">Lien à envoyer (version web)</span>
+            <code id="invite-web" class="invite-url"></code>
+            <button id="btn-copy-web" class="btn small" type="button">Copier</button>
+          </div>
+          <div class="invite-row">
+            <span class="invite-label">Adresse pour la version Godot</span>
+            <code id="invite-godot" class="invite-url"></code>
+            <button id="btn-copy-godot" class="btn small" type="button">Copier</button>
+          </div>
+          <p id="invite-hint" class="muted small"></p>
+        </div>
 
         <div class="lobby-body">
           <div class="lobby-main">
@@ -102,6 +115,7 @@
         <div class="board-col">
           <div class="board-wrap" id="board-wrap">
             <svg id="board" viewBox="0 0 1000 1000" role="img" aria-label="Plateau de Tock"></svg>
+            <div id="board-banner" class="board-banner" aria-live="polite"><b></b><span></span></div>
             <div class="center-card" id="center-card"></div>
           </div>
         </div>
@@ -153,8 +167,8 @@
       </header>
       <div class="rules-body">
         <p><b>But :</b> être la première équipe à rentrer ses <b>8 pions</b> (les siens et ceux du partenaire) dans ses maisons. Les partenaires sont face à face : <b>Rouge &amp; Jaune</b> contre <b>Bleu &amp; Vert</b>.</p>
-        <p><b>Donnes :</b> 5 cartes, puis 4, puis 4 (le paquet de 52 cartes est alors rebattu) ; le donneur change à chaque donne. Au début de chaque donne, chacun donne <b>une carte face cachée à son partenaire</b>.</p>
-        <p><b>Tour :</b> on joue une carte et on applique son pouvoir. Si une carte est jouable, on est obligé de jouer. Si aucune ne l'est, on défausse une carte (ou toute sa main, selon la règle choisie pour la table).</p>
+        <p><b>Donnes :</b> 5 cartes à chaque donne ; la dernière donne du paquet n'en a que 3 (les cartes restantes), puis le paquet de 52 est rebattu. Le donneur change à chaque donne. Règle de table « classique » : 5, puis 4, puis 4. Au début de chaque donne, chacun donne <b>une carte face cachée à son partenaire</b>.</p>
+        <p><b>Tour :</b> on joue une carte et on applique son pouvoir. Si une carte est jouable, on est obligé de jouer. Si aucune ne l'est, on défausse une carte. Règle de table « toute la main » : un joueur qui n'a aucun pion en jeu (il ne pourrait plus jouer de la donne) défausse toute sa main.</p>
         <table class="rules-cards">
           <tr><th>As</th><td>Sortir un pion de l'enclos <i>ou</i> avancer de 1</td></tr>
           <tr><th>Roi</th><td>Sortir un pion <i>ou</i> avancer de 13 (mange seulement à l'arrivée)</td></tr>
@@ -166,7 +180,7 @@
         </table>
         <p><b>Manger :</b> un pion qui termine son déplacement sur un autre pion le renvoie dans son enclos — même celui du partenaire. On ne peut pas s'arrêter sur son propre pion. On saute librement par-dessus les autres pions.</p>
         <p><b>Pion protégé :</b> un pion qui vient de sortir, posé sur sa case départ (🛡), ne peut être ni mangé, ni dépassé, ni échangé tant qu'il n'a pas bougé. Il bloque tout le monde !</p>
-        <p><b>Maison :</b> on y entre depuis le <b>pieu</b> (la flèche, 2 cases avant sa case départ), au compte exact ; sinon on continue et on refait un tour. Pas de saut dans la maison, et jamais à reculons. <i>Astuce : sortir un pion puis reculer de 4 le place à 2 cases de sa maison.</i></p>
+        <p><b>Maison :</b> on y entre depuis le <b>pieu</b> (la flèche, 2 cases avant sa case départ), au compte exact ; sinon on continue et on refait un tour. Avec le compte exact, on peut aussi choisir de passer devant sa maison et de continuer sur la piste. Pas de saut dans la maison, et jamais à reculons. <i>Astuce : sortir un pion puis reculer de 4 le place à 2 cases de sa maison.</i></p>
         <p><b>Partenaire :</b> quand tous vos pions sont rentrés, vous jouez ceux de votre partenaire — y compris le reste d'un 7.</p>
       </div>
     </form>

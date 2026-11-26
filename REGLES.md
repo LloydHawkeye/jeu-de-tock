@@ -18,7 +18,8 @@ Ces règles sont celles appliquées par le serveur (`server/src/engine.js`). Les
 
 ## Distribution et échange
 
-- Les donnes suivent le cycle **5 cartes, puis 4, puis 4**. Le paquet de 52 est alors épuisé, on le rebat et on recommence. Le donneur change à chaque donne.
+- Chaque donne fait **5 cartes** ; la dernière donne du paquet n'en fait que **3** (les 12 cartes restantes), puis on rebat le paquet de 52. Le donneur change à chaque donne.
+  🔧 Option de la table « classique » : le cycle **5 cartes, puis 4, puis 4**, qui épuise exactement le paquet.
 - Au début de chaque donne, chaque joueur **donne une carte face cachée à son partenaire**.
 - Le joueur à gauche du donneur commence ; on joue dans le sens des aiguilles d'une montre.
 
@@ -26,7 +27,7 @@ Ces règles sont celles appliquées par le serveur (`server/src/engine.js`). Les
 
 - On joue **une carte** et on applique son pouvoir.
 - Si au moins une carte est jouable, **on doit jouer**.
-- Si aucune carte n'est jouable, on **défausse une carte** de son choix. 🔧 Option de la table : défausser **toute sa main** et attendre la donne suivante.
+- Si aucune carte n'est jouable, on **défausse une carte** de son choix. 🔧 Option de la table : un joueur qui n'a **aucun pion en jeu** (aucun pion sur la piste, et personne pour lui en sortir un) ne pourrait plus jouer de la donne : il défausse alors **toute sa main**. Un joueur seulement gêné un moment par un pion, ou qui joue les pions de son partenaire en fin de partie, ne défausse toujours qu'une carte.
 - Quand plus personne n'a de cartes, on passe à la donne suivante.
 
 ## Les cartes (ce qui est écrit dessus)
@@ -67,6 +68,7 @@ Le Roi sort un pion ou avance de 13 comme un déplacement normal. Il saute les a
 
 - On entre dans sa maison depuis son **pieu** (case 16), donc **2 cases avant sa case départ**.
 - Il faut le **compte exact**. Si le déplacement dépasse le fond de la maison, ou s'il faudrait sauter un pion déjà rentré, le pion continue sur la piste et **refait un tour**.
+- Entrer n'est **pas obligatoire** : avec le compte exact, on peut aussi choisir de **passer devant sa maison** et de continuer sur la piste (par exemple pour manger un pion un peu plus loin). Ça vaut aussi pour chaque pion d'un 7 réparti.
 - Dans la maison, on peut encore avancer, au compte exact et sans sauter de pion.
 - **Astuce classique** : sortir un pion puis **reculer de 4**. Il se retrouve à 2 cases de son pieu, donc tout près de sa maison.
 
@@ -82,4 +84,4 @@ La partie s'arrête dès qu'une équipe a ses 8 pions dans ses maisons, même au
 
 ### Sources et choix
 
-Les règles de base (cartes, échange entre partenaires, donnes 5-4-4, protection de la case départ, compte exact pour rentrer, partenaire qu'on peut manger) suivent les règles courantes du Tock / Toc. La géométrie (pieu en case 16, départ en case 18) suit les plateaux classiques. La règle du 7 qui mange tout, à la place du Roi, est la variante demandée.
+Les règles de base (cartes, échange entre partenaires, protection de la case départ, compte exact pour rentrer, partenaire qu'on peut manger) suivent les règles courantes du Tock / Toc. Les donnes classiques font 5-4-4 cartes ; à la demande des joueurs, la table distribue par défaut toujours 5 cartes. La géométrie (pieu en case 16, départ en case 18) suit les plateaux classiques. La règle du 7 qui mange tout, à la place du Roi, est la variante demandée.

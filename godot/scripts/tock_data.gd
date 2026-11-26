@@ -45,9 +45,9 @@ const CARD_POWERS := {
 
 const RULES_BBCODE := """[b]But :[/b] être la première équipe à rentrer ses [b]8 pions[/b] (les siens et ceux du partenaire). Partenaires face à face : [b]Rouge & Jaune[/b] contre [b]Bleu & Vert[/b].
 
-[b]Donnes :[/b] 5 cartes, puis 4, puis 4 (le paquet de 52 cartes est alors rebattu). Au début de chaque donne, chacun donne [b]une carte face cachée à son partenaire[/b].
+[b]Donnes :[/b] 5 cartes à chaque donne ; la dernière donne du paquet n'en a que 3 (les cartes restantes), puis le paquet de 52 est rebattu. Règle de table « classique » : 5, puis 4, puis 4. Au début de chaque donne, chacun donne [b]une carte face cachée à son partenaire[/b].
 
-[b]Tour :[/b] on joue une carte et on applique son pouvoir. Si une carte est jouable, on doit jouer. Sinon on défausse une carte (ou toute sa main, selon la règle de la table).
+[b]Tour :[/b] on joue une carte et on applique son pouvoir. Si une carte est jouable, on doit jouer. Sinon on défausse une carte. Règle de table « toute la main » : un joueur qui n'a aucun pion en jeu (il ne pourrait plus jouer de la donne) défausse toute sa main.
 
 [b]As[/b] : sortir un pion [i]ou[/i] avancer de 1
 [b]Roi[/b] : sortir un pion [i]ou[/i] avancer de 13 (mange seulement à l'arrivée)
@@ -61,7 +61,7 @@ const RULES_BBCODE := """[b]But :[/b] être la première équipe à rentrer ses 
 
 [b]Pion protégé :[/b] un pion qui vient de sortir sur sa case départ ne peut être ni mangé, ni dépassé, ni échangé tant qu'il n'a pas bougé.
 
-[b]Maison :[/b] on y entre depuis le pieu (la flèche, 2 cases avant sa case départ), au compte exact ; sinon on refait un tour. Pas de saut dans la maison, jamais à reculons. [i]Astuce : sortir puis reculer de 4 place le pion à 2 cases de sa maison.[/i]
+[b]Maison :[/b] on y entre depuis le pieu (la flèche, 2 cases avant sa case départ), au compte exact ; sinon on refait un tour. Avec le compte exact, on peut aussi choisir de passer devant sa maison et de continuer sur la piste. Pas de saut dans la maison, jamais à reculons. [i]Astuce : sortir puis reculer de 4 place le pion à 2 cases de sa maison.[/i]
 
 [b]Partenaire :[/b] quand tous vos pions sont rentrés, vous jouez ceux de votre partenaire (y compris le reste d'un 7)."""
 
@@ -130,3 +130,45 @@ static func to_bool_grid(a) -> Array:
 
 static func ref_str(p) -> String:
 	return "%d.%d" % [int(p[0]), int(p[1])]
+
+
+## Lit une adresse saisie ou collée : lien web d'invitation (https://….trycloudflare.com/?room=CODE),
+## adresse WebSocket (wss://…/ws), adresse locale (192.168.1.12:3000)… → {"ws": url, "code": code}.
+static func parse_address(text: String) -> Dictionary:
+	var t := text.strip_edges()
+	var params := {}
+	var q := t.find("?")
+	if q >= 0:
+		for part in t.substr(q + 1).split("&", false):
+			var kv := part.split("=", true, 1)
+			if kv.size() == 2:
+				params[kv[0]] = kv[1]
+		t = t.substr(0, q)
+	var code := str(params.get("room", "")).to_upper()
+	if params.has("server"):
+		var inner := parse_address(str(params["server"]).uri_decode())
+		if code != "":
+			inner["code"] = code
+		return inner
+	var frag_at := t.find("#")
+	if frag_at >= 0:
+		t = t.substr(0, frag_at)
+	var scheme := ""
+	var rest := t
+	var si := t.find("://")
+	if si >= 0:
+		scheme = t.substr(0, si).to_lower()
+		rest = t.substr(si + 3)
+	var slash := rest.find("/")
+	var hostport := rest if slash < 0 else rest.substr(0, slash)
+	if hostport == "":
+		return {"ws": "", "code": code}
+	var secure := scheme == "https" or scheme == "wss"
+	if scheme == "":
+		# Sans préfixe : un nom de domaine passe par Internet (wss), une adresse locale sans port prend 3000.
+		var hname := hostport.split(":")[0]
+		var local: bool = hname == "localhost" or hname.is_valid_ip_address() or not hname.contains(".")
+		secure = not local
+		if local and not hostport.contains(":"):
+			hostport += ":3000"
+	return {"ws": ("wss://" if secure else "ws://") + hostport + "/ws", "code": code}

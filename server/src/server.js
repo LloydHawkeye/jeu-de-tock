@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { RoomManager } from './rooms.js';
+import { lanAddresses, openBrowser } from './net-utils.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_WEB_ROOT = path.resolve(process.env.WEB_ROOT || path.join(__dirname, '..', '..', 'web'));
@@ -126,7 +127,9 @@ export function createTockServer({ webRoot = DEFAULT_WEB_ROOT, ...managerOptions
         server.once('error', fail);
         const done = () => {
           server.off('error', fail);
-          resolve(server.address().port);
+          const p = server.address().port;
+          manager.lanUrls = lanAddresses().map((ip) => `http://${ip}:${p}`);
+          resolve(p);
         };
         if (host) server.listen(port, host, done);
         else server.listen(port, done);
@@ -146,7 +149,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const port = Number(process.env.PORT) || 3000;
   const app = createTockServer();
   app.listen(port).then(
-    (p) => console.log(`Tock prêt : http://localhost:${p}  (WebSocket : ws://localhost:${p}/ws)`),
+    (p) => {
+      console.log(`Tock prêt : http://localhost:${p}  (WebSocket : ws://localhost:${p}/ws)`);
+      for (const url of app.manager.lanUrls) console.log(`Même Wi-Fi : ${url}   (Godot : ${url.replace(/^http/, 'ws')}/ws)`);
+      if (process.argv.includes('--open')) openBrowser(`http://localhost:${p}`);
+    },
     (err) => {
       if (err.code === 'EADDRINUSE') console.error(`Le port ${port} est déjà utilisé : le serveur tourne peut-être déjà.`);
       else console.error(err);

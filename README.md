@@ -5,86 +5,98 @@ Deux versions du jeu de Tock, jouables **en ligne avec des parties privées** (u
 | Version | Dossier | Pour qui |
 |---|---|---|
 | **Web** | [`web/`](web/) | Navigateur, sur ordinateur, tablette ou téléphone. Rien à installer. |
-| **Godot** | [`godot/`](godot/) | Application Godot 4.4+ (Windows, macOS, Linux, exportable). |
+| **Godot** | [`godot/`](godot/) | Application Godot 4.6 (Windows, macOS, Linux, exportable). Elle peut **héberger elle-même** la partie. |
 
-Les deux versions se connectent au **même serveur** ([`server/`](server/)) : un joueur sur le web et un joueur sur Godot peuvent être dans **la même partie**.
+Les deux versions parlent le même protocole : un joueur sur le web et un joueur sur Godot peuvent être dans **la même partie**, que l'hôte soit le serveur Node ([`server/`](server/)) ou le jeu Godot.
 
 **Variante jouée :** c'est le **7** qui mange tous les pions sur son passage, pas le Roi. Le Roi sort un pion ou avance de 13, et ne mange qu'à l'arrivée. Toutes les règles sont dans [REGLES.md](REGLES.md).
 
 ---
 
-## Démarrer en local (2 minutes)
-
-Il faut **Node.js 18 ou plus récent** (déjà installé sur ce PC).
-
-```powershell
-cd server
-```
-```powershell
-npm install
-```
-```powershell
-npm start
-```
-
-Ouvre ensuite **http://localhost:3000** : c'est la version web.
-
-Pour la **version Godot** : ouvre `godot/project.godot` dans Godot 4.4 ou plus récent (testé avec 4.5), puis lance le projet (F5). Le champ « Serveur » vaut par défaut `ws://localhost:3000/ws`.
-
 ## Jouer avec des amis
 
-1. **Par Internet depuis ton PC, avec cloudflared (le plus simple)** : il faut [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) (`winget install --id Cloudflare.cloudflared`). Ensuite :
+### Avec le jeu Godot (il héberge lui-même, sans Node)
 
-   ```powershell
-   cd server; npm run online
-   ```
+1. Ouvre `godot/project.godot` dans **Godot 4.6** et lance le projet (F5).
+2. Entre ton nom, laisse cochée **« Ouvrir l'accès par Internet (cloudflared) »** et clique sur **« Héberger une partie »**.
+3. Le salon affiche le code de la partie et deux liens avec un bouton **Copier** :
+   - **Navigateur** (`https://xxx.trycloudflare.com/?room=CODE`) : les amis l'ouvrent, rien à installer ;
+   - **Jeu Godot** (`wss://xxx.trycloudflare.com/ws`) : les amis qui ont le jeu collent le lien (ou cette adresse) dans « Rejoindre une partie », avec le code, puis cliquent sur « Rejoindre ».
+4. Garde le jeu ouvert pendant la partie : c'est lui le serveur. Le lien change à chaque lancement.
 
-   La commande lance le serveur et un tunnel Cloudflare gratuit, sans compte, puis affiche :
-   - le **lien à envoyer aux joueurs web** (`https://xxx.trycloudflare.com`) ;
-   - l'**adresse à mettre dans le champ « Serveur » du client Godot** (`wss://xxx.trycloudflare.com/ws`).
+Il faut [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) pour l'accès par Internet (`winget install --id Cloudflare.cloudflared`). Ce tunnel « rapide » est un service gratuit de Cloudflare, sans garantie : quand il est saturé ou refuse les demandes, le jeu l'explique dans le salon et réessaie tout seul (après 30 s, puis 60 s), et le bouton « Réessayer maintenant » relance un essai. Sans lui, ou en décochant la case, les liens marchent pour les joueurs sur le **même Wi-Fi**. Autorise Godot si le pare-feu Windows le demande. Le jeu sert aussi le client web (dossier `web/`, trouvé à côté du projet ou de l'exécutable exporté).
 
-   L'adresse change à chaque lancement. Laisse la fenêtre ouverte pendant la partie.
-2. **Même réseau (Wi-Fi de la maison)** : lance le serveur (`npm start`) et trouve l'adresse IP de ton PC (`ipconfig`, ligne « Adresse IPv4 »). Les joueurs web ouvrent `http://<ton-IP>:3000`, les joueurs Godot mettent `ws://<ton-IP>:3000/ws`. Autorise Node.js si le pare-feu Windows le demande.
-3. **Serveur permanent** : héberge le dossier `server/` chez un hébergeur Node.js qui accepte les WebSockets (Render, Railway, Fly.io, un VPS…). Exemple avec Render :
-   - créer un *Web Service* à partir du dépôt, avec le *Root Directory* `server` ;
-   - *Build Command* : `npm install` ; *Start Command* : `npm start`.
+**Plein écran** : bouton « Plein écran » ou touche **F11** (Alt+Entrée marche aussi).
 
-   Partage ensuite `https://ton-app.onrender.com`. Dans Godot, mets `wss://ton-app.onrender.com/ws`.
+### Avec le serveur Node (version web seule)
 
-> Les parties sont gardées en mémoire : elles sont perdues si le serveur redémarre. Les hébergements gratuits se mettent en veille après un moment d'inactivité, et le premier chargement est alors un peu lent.
+Il faut **Node.js 18 ou plus récent**. Double-clique sur l'un des deux fichiers à la racine :
+
+- **`jouer-en-ligne.bat`** : lance le serveur et un tunnel Cloudflare gratuit (sans compte), puis ouvre le jeu dans le navigateur. Dans le salon, « Copier » donne le lien Internet à envoyer aux amis.
+- **`jouer-en-local.bat`** : même chose sans tunnel, pour les joueurs sur le même Wi-Fi.
+
+Ferme la fenêtre noire pour tout arrêter. En ligne de commande : `cd server`, `npm install`, puis `npm start` (local) ou `npm run online` (Internet).
+
+### Serveur permanent
+
+Héberge le dossier `server/` chez un hébergeur Node.js qui accepte les WebSockets (Render, Railway, Fly.io, un VPS…). Exemple avec Render :
+
+- créer un *Web Service* à partir du dépôt, avec le *Root Directory* `server` ;
+- *Build Command* : `npm install` ; *Start Command* : `npm start`.
+
+Partage ensuite `https://ton-app.onrender.com`. Dans Godot, colle `wss://ton-app.onrender.com/ws` dans « Rejoindre une partie ».
+
+> Les parties sont gardées en mémoire : elles sont perdues si le serveur (ou le jeu Godot hôte) s'arrête. Les hébergements gratuits se mettent en veille après un moment d'inactivité, et le premier chargement est alors un peu lent.
 
 ## Parties privées
 
-- **Créer une partie privée** donne un **code à 5 caractères** (ex. `K7QX2`) et un bouton **Copier le lien**. Les amis entrent le code, ou ouvrent le lien.
+- Créer une partie donne un **code à 5 caractères** (ex. `K7QX2`) et les liens d'invitation à copier. Les amis entrent le code, ou ouvrent le lien.
 - **4 places**, partenaires face à face : **Rouge & Jaune** contre **Bleu & Vert**. L'hôte peut mettre des bots ; au lancement, les places vides sont prises par des bots. On peut donc jouer seul contre 3 bots, ou à 2 contre 2 bots.
+- **Niveau des bots**, réglable bot par bot dans le salon par l'hôte (bouton « Niveau ») : **facile** (se trompe souvent), **moyen** (par défaut, se trompe parfois) ou **fort** (joue toujours le meilleur coup qu'il voit). On peut par exemple prendre des adversaires faciles et un partenaire fort. Quel que soit son niveau, un bot ne voit que ses propres cartes et le plateau, jamais celles des autres joueurs ni le paquet ; un joueur déconnecté est remplacé par un pilote automatique de niveau fort.
+- **Les bots jouent en équipe.** À l'échange, un bot regarde le plateau et donne à son partenaire la carte qui l'aide le plus pour ce qu'elle lui coûte : un As ou un Roi si le partenaire n'a aucun pion en jeu (même son seul), un 7 s'il a des adversaires juste devant lui, la carte qui le fait tomber pile sur un adversaire ou rentrer à la maison, un 4 juste après une sortie…
 - **Règles de la table** (choisies par l'hôte dans le salon) :
   - le 7 mange aussi les pions de son équipe (oui par défaut) ;
-  - un joueur bloqué défausse une carte (défaut) ou toute sa main.
+  - un joueur bloqué défausse une carte (défaut), ou toute sa main s'il n'a aucun pion en jeu (il ne pourrait plus jouer de la donne) ;
+  - cartes par donne : **toujours 5** par défaut (5, 5 puis 3 avec les cartes restantes du paquet), ou 5, 4, 4 (classique).
 - **Déconnexion** : on garde sa place. Après 20 secondes, un pilote automatique joue à sa place jusqu'à son retour. Côté web, un simple rafraîchissement ramène dans la partie, et le bouton « Reprendre la partie » sert si l'onglet a été fermé.
 - En cours de partie, un spectateur peut **prendre la place d'un bot**.
 - Il y a une discussion (chat) dans le salon et pendant la partie.
 
+Le premier joueur tourne à chaque donne : un bandeau sur le plateau l'annonce (« Paquet rebattu · 5 cartes · Gaston commence »), et pendant l'échange il est marqué « commence » sous son nom et dans la liste des joueurs.
+
+Avec un 7 ou un Valet, après avoir choisi le pion, on clique directement sur la case d'arrivée (le chiffre indique le nombre de pas) ou sur le pion à échanger ; un trait montre chaque chemin possible, par exemple quand le pion contourne une maison pleine et repart sur la piste.
+
+Pendant son tour, on clique une carte puis un pion : les pions jouables avec la carte choisie brillent (halo doré qui pulse) et les autres s'estompent. Survoler une carte montre déjà les pions qu'elle peut déplacer. Pour sortir un pion, on peut aussi cliquer directement sur sa case départ. Recliquer sur la carte (ou Échap dans Godot) annule le choix.
+
 ## Cartes
 
-Les cartes affichent leur pouvoir. En attendant tes images, le jeu les dessine lui-même. Pour utiliser tes cartes générées, dépose les images dans `web/assets/cards/` : **les deux versions** les utiliseront. Noms de fichiers, format et texte à écrire sur chaque carte : voir [CARTES.md](CARTES.md).
+Les cartes affichent leur pouvoir. En attendant tes images, le jeu les dessine lui-même. Pour utiliser tes cartes générées, dépose les images dans `web/assets/cards/` : **les deux versions** les utiliseront (Godot les télécharge depuis le serveur, même quand c'est lui qui héberge). Noms de fichiers, format et texte à écrire sur chaque carte : voir [CARTES.md](CARTES.md).
 
 ## Organisation du code
 
 ```
-server/              serveur Node.js (autorité de la partie)
-  src/engine.js      moteur de règles (pur, testé)
-  src/bot.js         IA des bots / pilote automatique
-  src/rooms.js       parties privées, places, reconnexion, chat
-  src/server.js      HTTP (sert web/) + WebSocket /ws
-  test/              tests du moteur et d'une partie en ligne complète
-web/                 client web (HTML/CSS/JS, sans étape de build)
-godot/               client Godot 4.4+ (GDScript, interface construite en code)
-REGLES.md            règles complètes de la variante
-CARTES.md            spécifications pour tes images de cartes
-PROTOCOLE.md         messages échangés client ⇄ serveur (pour d'autres clients)
+jouer-en-ligne.bat     serveur Node + tunnel cloudflared (Internet)
+jouer-en-local.bat     serveur Node seul (même Wi-Fi)
+server/                serveur Node.js (autorité de la partie)
+  src/engine.js        moteur de règles (pur, testé)
+  src/bot.js           IA des bots / pilote automatique
+  src/rooms.js         parties privées, places, reconnexion, chat
+  src/server.js        HTTP (sert web/) + WebSocket /ws
+  src/online.js        serveur + tunnel cloudflared (npm run online)
+  test/                tests du moteur, d'une partie en ligne complète et du jeu Godot
+web/                   client web (HTML/CSS/JS, sans étape de build)
+godot/                 jeu Godot 4.6 (GDScript, interface construite en code)
+  scripts/host/        hébergement par Godot : moteur, bots et parties (ports GDScript
+                       de server/src), serveur HTTP + WebSocket, tunnel cloudflared
+  tests/               comparaison coup par coup des moteurs GDScript et JS, liens d'invitation
+REGLES.md              règles complètes de la variante
+CARTES.md              spécifications pour tes images de cartes
+PROTOCOLE.md           messages échangés client ⇄ serveur (pour d'autres clients)
 ```
 
-Le serveur calcule les coups légaux et arbitre tout. Les clients web et Godot ne font qu'afficher l'état et proposer les coups reçus : on ne peut pas tricher en modifiant un client.
+Le serveur (Node ou Godot hôte) calcule les coups légaux et arbitre tout. Les clients web et Godot ne font qu'afficher l'état et proposer les coups reçus : on ne peut pas tricher en modifiant un client.
+
+Le moteur de règles existe en deux exemplaires : `server/src/engine.js` et sa traduction `godot/scripts/host/engine.gd`. Ils utilisent le même hasard et les mêmes clés de coups ; un test rejoue des milliers de coups dans les deux et vérifie qu'ils restent identiques. Une règle modifiée dans l'un doit l'être dans l'autre.
 
 ## Tests
 
@@ -92,12 +104,18 @@ Le serveur calcule les coups légaux et arbitre tout. Les clients web et Godot n
 cd server; npm test
 ```
 
-Ce sont 25 tests : chaque règle sur des positions construites, des parties complètes bot contre bot avec vérification des invariants, et une partie en ligne complète (room privée, 2 humains + 2 bots, reconnexion, pilote automatique, revanche).
+Ce sont 34 tests : chaque règle sur des positions construites, les choix d'échange des bots (aider le partenaire), des parties complètes bot contre bot avec vérification des invariants, et une partie en ligne complète (room privée, 2 humains + 2 bots, reconnexion, pilote automatique, revanche).
 
-Test automatique du client Godot (serveur lancé) :
+Avec le chemin de Godot 4.6 dans la variable `GODOT`, trois tests du jeu Godot s'ajoutent : le moteur GDScript et ses bots comparés au moteur JS sur 24 parties (coups légaux, états, cartes données par les bots, évaluations), la lecture des liens d'invitation, et la même partie en ligne complète contre le jeu Godot qui héberge.
 
 ```powershell
-godot --headless --path godot -- --autotest --moves=20
+$env:GODOT = "C:\chemin\Godot_v4.6-stable_win64_console.exe"; npm test
 ```
 
-Autres options : `--join=CODE` pour rejoindre une partie existante, `--screenshot=capture.png` (hors mode headless), et `--fresh-id` pour ouvrir plusieurs fenêtres Godot sur le même PC.
+Test automatique du client Godot :
+
+```powershell
+godot --path godot -- --autotest --host --moves=20
+```
+
+Options : `--host` (le jeu héberge la partie), `--server=ws://…/ws` et `--join=CODE` (rejoindre une partie), `--invite=lien` (colle un lien d'invitation puis rejoint), `--restart-after=N` (après N coups : Quitter puis nouvelle partie sur le même hébergement), `--tour=dossier` (captures d'écran de chaque écran, hors mode headless), `--screenshot=capture.png`, `--fresh-id` pour ouvrir plusieurs fenêtres Godot sur le même PC. Serveur Godot sans interface : `godot --headless --path godot -- --host-only [--tunnel] [--port=3000]`.

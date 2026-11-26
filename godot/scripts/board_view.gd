@@ -48,12 +48,18 @@ var _final_pawns: Array = []
 var _final_fresh: Array = []
 var _puffs: Array = []
 var _dash := 0.0
+var _t := 0.0
+var _glow: Texture2D
 var _hover_pawn := ""
 var _hover_target := ""
 var _wood: Texture2D
 var _band_outer := PackedVector2Array()
 var _band_inner := PackedVector2Array()
 var _center_card # CardView (carte jouée en dernier, au centre du plateau)
+var _banner: PanelContainer # bandeau « À toi de jouer ! » au milieu du plateau
+var _banner_title: Label
+var _banner_sub: Label
+var _banner_tween: Tween
 
 
 func _init() -> void:
@@ -67,11 +73,13 @@ func _init() -> void:
 		for i in D.PAWNS:
 			_order.append(Vector2i(s, i))
 	_make_wood()
+	_make_glow()
 	_center_card = CardView.new()
 	_center_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_center_card.compact = true
 	_center_card.visible = false
 	add_child(_center_card)
+	_build_banner()
 	_rebuild_band()
 	set_pawns(pawns, fresh)
 
@@ -178,6 +186,71 @@ func _layout_center() -> void:
 	_center_card.size = Vector2(w, w * 1.4)
 	_center_card.custom_minimum_size = Vector2.ZERO
 	_center_card.position = xf * Vector2(500, 500) - _center_card.size * 0.5
+	if _banner != null and _banner.visible:
+		_banner.position = xf * Vector2(500, 500) - _banner.size * 0.5
+
+
+# ------------------------------------------------------------------ bandeau
+func _build_banner() -> void:
+	_banner = PanelContainer.new()
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner.visible = false
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.14, 0.1, 0.95)
+	sb.set_corner_radius_all(18)
+	sb.set_border_width_all(3)
+	sb.border_color = D.GOLD
+	sb.shadow_color = Color(0, 0, 0, 0.45)
+	sb.shadow_size = 16
+	sb.shadow_offset = Vector2(0, 4)
+	sb.anti_aliasing = true
+	sb.content_margin_left = 34
+	sb.content_margin_right = 34
+	sb.content_margin_top = 12
+	sb.content_margin_bottom = 14
+	_banner.add_theme_stylebox_override("panel", sb)
+	var v := VBoxContainer.new()
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override("separation", 2)
+	_banner.add_child(v)
+	_banner_title = Label.new()
+	_banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner_title.add_theme_font_size_override("font_size", 32)
+	_banner_title.add_theme_color_override("font_color", D.GOLD_LIGHT)
+	v.add_child(_banner_title)
+	_banner_sub = Label.new()
+	_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner_sub.add_theme_font_size_override("font_size", 17)
+	_banner_sub.add_theme_color_override("font_color", D.TEXT)
+	v.add_child(_banner_sub)
+	add_child(_banner)
+
+
+## Affiche un court bandeau au milieu du plateau (« À toi de jouer ! », carte reçue…).
+func show_banner(title: String, sub := "") -> void:
+	_banner_title.text = title
+	_banner_sub.text = sub
+	_banner_sub.visible = sub != ""
+	_banner.visible = true
+	_banner.reset_size()
+	var sz := _banner.get_combined_minimum_size()
+	_banner.size = sz
+	_banner.pivot_offset = sz * 0.5
+	_banner.position = _xf() * Vector2(500, 500) - sz * 0.5
+	if _banner_tween != null:
+		_banner_tween.kill()
+	_banner.modulate.a = 0.0
+	_banner.scale = Vector2(0.86, 0.86)
+	_banner_tween = create_tween()
+	_banner_tween.tween_property(_banner, "modulate:a", 1.0, 0.16)
+	_banner_tween.parallel().tween_property(_banner, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_banner_tween.tween_interval(1.4 if sub == "" else 2.2)
+	_banner_tween.tween_property(_banner, "modulate:a", 0.0, 0.35)
+	_banner_tween.tween_callback(_hide_banner)
+
+
+func _hide_banner() -> void:
+	_banner.visible = false
 
 
 func _notification(what: int) -> void:
@@ -240,6 +313,17 @@ func is_animating() -> bool:
 	return not _steps.is_empty()
 
 
+## Abandonne l'animation en cours (le plateau passe directement à l'état final).
+func finish_animation() -> void:
+	if _steps.is_empty():
+		return
+	_steps.clear()
+	_puffs.clear()
+	_step_started = false
+	set_pawns(_final_pawns, _final_fresh)
+	animation_done.emit()
+
+
 func _raise(s: int, i: int) -> void:
 	var v := Vector2i(s, i)
 	_order.erase(v)
@@ -283,8 +367,9 @@ func _process(delta: float) -> void:
 			p["t"] = float(p["t"]) + delta
 		_puffs = _puffs.filter(func(p): return float(p["t"]) < 0.35)
 		redraw = true
-	if not (marks.get("movable", {}) as Dictionary).is_empty() or not (marks.get("targets", []) as Array).is_empty() or not (marks.get("swap_targets", {}) as Dictionary).is_empty():
+	if not (marks.get("movable", {}) as Dictionary).is_empty() or not (marks.get("hint", {}) as Dictionary).is_empty() 			or not (marks.get("targets", []) as Array).is_empty() or not (marks.get("swap_targets", {}) as Dictionary).is_empty():
 		_dash = fmod(_dash + delta * 1.6, TAU)
+		_t = fmod(_t + delta, 1000.0)
 		redraw = true
 	if redraw:
 		queue_redraw()
@@ -360,6 +445,22 @@ func _make_wood() -> void:
 			var c := light.lerp(mid, 0.5 + 0.5 * noise.get_noise_2d(x * 1.5 + 500.0, y * 0.6))
 			img.set_pixel(x, y, c.lerp(dark, stripe * 0.42))
 	_wood = ImageTexture.create_from_image(img)
+
+
+## Halo lumineux (dégradé radial doré) dessiné sous les pions jouables.
+func _make_glow() -> void:
+	var g := Gradient.new()
+	g.set_color(0, Color(1.0, 0.96, 0.7, 1.0))
+	g.set_color(1, Color(1.0, 0.75, 0.15, 0.0))
+	g.add_point(0.42, Color(1.0, 0.88, 0.4, 0.85))
+	var tex := GradientTexture2D.new()
+	tex.gradient = g
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	tex.width = 128
+	tex.height = 128
+	_glow = tex
 
 
 static func _catmull(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, t: float) -> Vector2:
@@ -501,6 +602,35 @@ func _draw() -> void:
 		if str(subs[s]) != "":
 			_text_outline(font, lp + Vector2(0, 38), str(subs[s]), 20, Color("#fff3d6"))
 
+	# Chemins possibles du pion choisi : un trait relie le pion à chaque case d'arrivée en suivant
+	# les cases traversées (par exemple un 7 qui passe à côté d'une maison pleine et repart sur la piste).
+	# Sur les cases seulement traversées, un petit chiffre donne le nombre de pas (dessiné plus bas,
+	# par-dessus les pions) ; les cases d'arrivée ont déjà le leur.
+	var seen := {}
+	var arrivals := {}
+	for t in marks.get("targets", []):
+		if not t.get("ghost", false):
+			arrivals[int(t["pos"])] = true
+	var passing := []
+	for pm in marks.get("paths", []):
+		var o := int(pm["owner"])
+		var ix := int(pm["idx"])
+		var ps: Array = pm["path"]
+		var prev_key := "pion"
+		var prev: Vector2 = _disp[o][ix]
+		for n in ps.size():
+			var q := pos_xy(o, ix, int(ps[n]))
+			var seg := "%s>%d" % [prev_key, int(ps[n])]
+			if not seen.has(seg):
+				seen[seg] = true
+				draw_line(prev, q, Color(1, 0.95, 0.72, 0.55), 4.0, true)
+			if n < ps.size() - 1 and not seen.has(int(ps[n])):
+				seen[int(ps[n])] = true
+				if not arrivals.has(int(ps[n])):
+					passing.append([q, n + 1])
+			prev_key = str(int(ps[n]))
+			prev = q
+
 	# Chemin prévisualisé
 	var path_m = marks.get("path")
 	if path_m is Dictionary:
@@ -510,36 +640,66 @@ func _draw() -> void:
 
 	# Pions
 	var movable: Dictionary = marks.get("movable", {})
+	var hints: Dictionary = marks.get("hint", {})
 	var swap_t: Dictionary = marks.get("swap_targets", {})
 	var caps: Dictionary = marks.get("captures", {})
 	var selected: String = str(marks.get("selected", ""))
+	var calm := _steps.is_empty()
+	# Pions jouables : halo doré qui pulse et petit rebond, pour les repérer d'un coup d'œil ;
+	# les autres pions s'estompent un peu tant qu'une carte est choisie.
+	var dim_others := calm and not movable.is_empty()
+	var bobs := {}
+	for v in _order:
+		var r0 := "%d.%d" % [v.x, v.y]
+		var mov0 := movable.has(r0) and calm
+		var strong := mov0 or selected == r0
+		if not strong and not (hints.has(r0) and calm):
+			continue
+		var bob0 := 0.0
+		if mov0 and selected != r0:
+			bob0 = 0.5 + 0.5 * sin(_t * 6.0 + float(v.x * 4 + v.y) * 0.9)
+		bobs[r0] = bob0
+		var gr := PAWN_R + (26.0 + 6.0 * bob0 if strong else 17.0)
+		var c0: Vector2 = _disp[v.x][v.y]
+		draw_texture_rect(_glow, Rect2(c0 - Vector2(gr, gr), Vector2(gr, gr) * 2.0), false, Color(1, 1, 1, 1.0 if strong else 0.7))
 	for v in _order:
 		var s3: int = v.x
 		var i3: int = v.y
-		var c: Vector2 = _disp[s3][i3]
+		var base_c: Vector2 = _disp[s3][i3]
 		var k3: float = _lift[s3][i3]
 		var r3 := "%d.%d" % [s3, i3]
-		draw_circle(c + Vector2(3, 6) * k3, 14.0 * k3, Color(0.16, 0.08, 0.02, 0.38), true, -1.0, true)
+		var mov := movable.has(r3) and calm
+		var bob: float = bobs.get(r3, 0.0)
+		var keep := mov or selected == r3 or caps.has(r3) or swap_t.has(r3) or hints.has(r3)
+		var f := 0.5 if dim_others and not keep else 1.0
+		draw_circle(base_c + Vector2(3, 6) * k3, 14.0 * k3, Color(0.16, 0.08, 0.02, 0.38 * f), true, -1.0, true)
+		var c := base_c - Vector2(0, 5.0 * bob)
 		if selected == r3:
 			_ring(c, PAWN_R + 8.0, D.GOLD, 5.0, false)
 		elif caps.has(r3):
 			_ring(c, PAWN_R + 8.0, Color("#ff4545"), 5.0, false)
 		elif swap_t.has(r3):
 			_ring(c, PAWN_R + 8.0, Color("#7fe3ff"), 4.0, true)
-		elif movable.has(r3):
-			_ring(c, PAWN_R + 8.0, Color.WHITE, 3.5, true)
-		var rad := PAWN_R * k3
-		draw_circle(c, rad, D.SEAT_DARK[s3], true, -1.0, true)
-		draw_circle(c, rad - 2.5, D.SEAT_MAIN[s3], true, -1.0, true)
-		draw_circle(c + Vector2(-3, -3) * k3, rad * 0.55, Color(D.SEAT_LIGHT[s3], 0.55), true, -1.0, true)
-		draw_arc(c, rad - 6.0, 0.0, TAU, 24, Color(1, 1, 1, 0.25), 2.0, true)
-		draw_circle(c + Vector2(-5, -6) * k3, 4.0 * k3, Color(1, 1, 1, 0.7), true, -1.0, true)
+		elif mov:
+			_ring(c, PAWN_R + 7.0, Color("#fff4b0"), 4.5, true)
+		var rad := PAWN_R * k3 * (1.0 + 0.07 * bob)
+		draw_circle(c, rad, Color(D.SEAT_DARK[s3], f), true, -1.0, true)
+		draw_circle(c, rad - 2.5, Color(D.SEAT_MAIN[s3], f), true, -1.0, true)
+		draw_circle(c + Vector2(-3, -3) * k3, rad * 0.55, Color(D.SEAT_LIGHT[s3], 0.55 * f), true, -1.0, true)
+		draw_arc(c, rad - 6.0, 0.0, TAU, 24, Color(1, 1, 1, 0.25 * f), 2.0, true)
+		draw_circle(c + Vector2(-5, -6) * k3, 4.0 * k3, Color(1, 1, 1, 0.7 * f), true, -1.0, true)
 		if bool(fresh[s3][i3]) and _steps.is_empty():
-			var sh := c + Vector2(13, -14)
-			draw_colored_polygon(PackedVector2Array([sh + Vector2(0, -9), sh + Vector2(7, -6), sh + Vector2(7, 0), sh + Vector2(0, 9), sh + Vector2(-7, 0), sh + Vector2(-7, -6)]), Color.WHITE)
+			_draw_shield(c + Vector2(15, -15), s3, f)
 		if caps.has(r3):
 			draw_line(c + Vector2(-9, -9), c + Vector2(9, 9), Color("#ff3b3b"), 5.0, true)
 			draw_line(c + Vector2(9, -9), c + Vector2(-9, 9), Color("#ff3b3b"), 5.0, true)
+
+	# Nombre de pas sur les cases traversées (pas cliquables : on ne peut pas s'y arrêter)
+	for ps2 in passing:
+		var pq: Vector2 = ps2[0]
+		draw_circle(pq, 12.0, Color(0.18, 0.11, 0.04, 0.82), true, -1.0, true)
+		draw_arc(pq, 12.0, 0.0, TAU, 24, Color(1, 0.95, 0.72, 0.7), 1.5, true)
+		_text(font, pq, str(ps2[1]), 17, Color(1, 0.95, 0.78))
 
 	# Cases d'arrivée possibles
 	for t in marks.get("targets", []):
@@ -557,6 +717,42 @@ func _draw() -> void:
 		draw_arc(p["p"], PAWN_R + 26.0 * a, 0.0, TAU, 32, Color(1, 0.35, 0.35, 1.0 - a), 5.0, true)
 
 	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+## Contour d'un écu (bord du haut légèrement bombé, côtés arrondis jusqu'à la pointe).
+static func _shield_points(c: Vector2, w: float, h: float) -> PackedVector2Array:
+	var hw := w * 0.5
+	var top := c.y - h * 0.5
+	var side := c.y + h * 0.02
+	var tip := Vector2(c.x, c.y + h * 0.5)
+	var pts := PackedVector2Array()
+	pts.append(Vector2(c.x - hw, top + h * 0.06))
+	pts.append(Vector2(c.x - hw * 0.5, top + h * 0.02))
+	pts.append(Vector2(c.x, top - h * 0.03))
+	pts.append(Vector2(c.x + hw * 0.5, top + h * 0.02))
+	pts.append(Vector2(c.x + hw, top + h * 0.06))
+	pts.append(Vector2(c.x + hw, side))
+	for k in range(1, 8):
+		var t := k / 8.0
+		pts.append(_qbez(Vector2(c.x + hw, side), Vector2(c.x + hw, tip.y - h * 0.12), tip, t))
+	pts.append(tip)
+	for k in range(1, 8):
+		var t := k / 8.0
+		pts.append(_qbez(tip, Vector2(c.x - hw, tip.y - h * 0.12), Vector2(c.x - hw, side), t))
+	pts.append(Vector2(c.x - hw, side))
+	return pts
+
+
+static func _qbez(a: Vector2, b: Vector2, e: Vector2, t: float) -> Vector2:
+	return a.lerp(b, t).lerp(b.lerp(e, t), t)
+
+
+## Pion protégé (il vient de sortir) : petit écu blanc bordé, au cœur de la couleur du joueur.
+func _draw_shield(c: Vector2, seat: int, f: float) -> void:
+	draw_colored_polygon(_shield_points(c + Vector2(1.5, 2.5), 22.0, 26.0), Color(0, 0, 0, 0.3 * f))
+	draw_colored_polygon(_shield_points(c, 22.0, 26.0), Color(0.16, 0.1, 0.04, f))
+	draw_colored_polygon(_shield_points(c, 17.0, 21.0), Color(1, 0.98, 0.93, f))
+	draw_colored_polygon(_shield_points(c + Vector2(0, 0.5), 10.0, 13.0), Color(D.SEAT_MAIN[seat], f))
 
 
 func _text_outline(font: Font, center: Vector2, text: String, fs: int, col: Color) -> void:

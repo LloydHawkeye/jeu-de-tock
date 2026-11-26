@@ -123,6 +123,42 @@ test('pas de saut dans la maison : si la maison bloque, le pion continue sur l�
   assert.equal(b.to, HOME + 2);
 });
 
+test('maison au choix : on peut aussi passer devant et continuer sur la piste', () => {
+  const st = setup({ hands: [['3S'], [], [], []] });
+  place(st, 0, 0, abs(0, 68)); // 2 cases avant le pieu : le 3 tombe pile dans la maison
+  assert.deepEqual(keys(st).sort(), ['move|3S|0.0', 'move|3S|0.0|piste']);
+  assert.equal(find(st, (a) => a.key === 'move|3S|0.0').to, HOME);
+  const pass = find(st, (a) => a.key === 'move|3S|0.0|piste');
+  assert.equal(pass.to, abs(0, 71));
+  assert.match(pass.label, /passe devant sa maison/);
+  E.applyAction(st, 0, 'move|3S|0.0|piste');
+  assert.equal(st.board.pawns[0][0], abs(0, 71));
+  assert.ok(st.log.some((l) => /avance de 3 en passant devant sa maison/.test(l.text)));
+
+  // Maison bloquée au compte : un seul coup possible, sur la piste.
+  const st2 = setup({ hands: [['3S'], [], [], []] });
+  place(st2, 0, 0, abs(0, 68));
+  place(st2, 0, 1, HOME); // première case de la maison occupée…
+  place(st2, 0, 2, HOME + 3); // …et ce pion ne peut pas avancer de 3 dans la maison
+  assert.deepEqual(keys(st2), ['move|3S|0.0']);
+  assert.equal(find(st2, (a) => a.key === 'move|3S|0.0').to, abs(0, 71));
+});
+
+test('7 réparti : un pas qui peut rentrer à la maison peut aussi passer devant', () => {
+  const st = setup({ hands: [['7S'], [], [], []] });
+  place(st, 0, 0, abs(0, 68));
+  place(st, 0, 1, abs(0, 20));
+  const ks = keys(st);
+  assert.ok(ks.includes('seven|7S|0.0|3'), 'entrer dans la maison avec 3 pas');
+  assert.ok(ks.includes('seven|7S|0.0|3|piste'), 'ou passer devant avec 3 pas');
+  E.applyAction(st, 0, 'seven|7S|0.0|3|piste');
+  assert.equal(st.board.pawns[0][0], abs(0, 71));
+  assert.equal(st.seven.remaining, 4);
+  E.applyAction(st, 0, 'seven|7S|0.1|4');
+  assert.equal(st.board.pawns[0][1], abs(0, 24));
+  assert.equal(st.seven, null);
+});
+
 test('le 4 recule, jamais dans la maison, et pas depuis la maison', () => {
   const st = setup({ hands: [['4C'], [], [], []] });
   place(st, 0, 0, 0, true);
@@ -238,17 +274,35 @@ test('7 : le reste passe aux pions du partenaire quand on vient de tout rentrer'
   assert.equal(st.board.pawns[2][0], 46);
 });
 
-test('joueur bloqué : défausse une carte (défaut) ou toute la main (option)', () => {
+test('joueur bloqué : défausse une carte (défaut) ; toute la main (option) seulement s’il ne peut plus jouer de la donne', () => {
   const st = setup({ hands: [['5S', '9H'], ['2C'], [], []] });
   assert.deepEqual(keys(st), ['discard|5S', 'discard|9H']);
   E.applyAction(st, 0, 'discard|9H');
   assert.deepEqual(st.hands[0], ['5S']);
   assert.equal(st.turn, 1);
 
+  // Aucun pion sur la piste et pas de quoi sortir : il ne jouera plus de la donne, il défausse tout.
   const st2 = setup({ hands: [['5S', '9H'], ['2C'], [], []], options: { blockedHand: 'all' } });
   assert.deepEqual(keys(st2), ['discard_all']);
   E.applyAction(st2, 0, 'discard_all');
   assert.deepEqual(st2.hands[0], []);
+
+  // Seulement gêné un moment (le pion protégé de sa partenaire lui barre la route) : une seule carte.
+  const st3 = setup({ hands: [['5S'], ['2C'], [], []], options: { blockedHand: 'all' } });
+  place(st3, 0, 0, E.startOf(2) - 2);
+  place(st3, 2, 0, E.startOf(2), true);
+  assert.deepEqual(keys(st3), ['discard|5S']);
+
+  // Fin de partie : il a tout rentré et joue les pions de sa partenaire (encore à l'enclos) → une seule carte,
+  // car elle peut en sortir un entre-temps.
+  const st4 = setup({ hands: [['5S'], ['2C'], [], []], options: { blockedHand: 'all' } });
+  for (let i = 0; i < 4; i++) place(st4, 0, i, HOME + i);
+  assert.deepEqual(keys(st4), ['discard|5S']);
+
+  // Sa partenaire a tout rentré et peut sortir ses pions à lui : une seule carte.
+  const st5 = setup({ hands: [['5S'], ['2C'], [], []], options: { blockedHand: 'all' } });
+  for (let i = 0; i < 4; i++) place(st5, 2, i, HOME + i);
+  assert.deepEqual(keys(st5), ['discard|5S']);
 });
 
 test('un joueur qui a tout rentré joue les pions de son partenaire', () => {
@@ -271,8 +325,9 @@ test('victoire quand les 8 pions de l’équipe sont rentrés', () => {
   assert.equal(st.turn, null);
 });
 
-test('donnes 5-4-4, échange avec le partenaire et rotation du donneur', () => {
-  const st = E.createGame({ seed: 42, dealer: 0 });
+test('donnes 5-4-4 (règle classique), échange avec le partenaire et rotation du donneur', () => {
+  assert.equal(E.normalizeOptions({}).dealMode, 'five', 'toujours 5 cartes par défaut');
+  const st = E.createGame({ seed: 42, dealer: 0, options: { dealMode: 'classic' } });
   assert.deepEqual(
     st.hands.map((h) => h.length),
     [5, 5, 5, 5],
@@ -299,6 +354,26 @@ test('donnes 5-4-4, échange avec le partenaire et rotation du donneur', () => {
     st.hands.map((h) => h.length),
     [4, 4, 4, 4],
   );
+});
+
+test('option « toujours 5 cartes » : donnes de 5, 5 puis 3 avec les cartes restantes', () => {
+  const st = E.createGame({ seed: 9, dealer: 0, options: { dealMode: 'five' } });
+  st.options.blockedHand = 'all';
+  const sizes = [];
+  while (sizes.length < 5) {
+    sizes.push(st.hands[0].length + (st.exchange[0] ? 0 : 0));
+    assert.equal(E.publicState(st).cardsThisDeal, sizes[sizes.length - 1]);
+    const deal = st.dealNo;
+    for (let s = 0; s < 4; s++) E.chooseExchange(st, s, st.hands[s][0]);
+    st.board.pawns = st.board.pawns.map(() => [BASE, BASE, BASE, BASE]);
+    while (st.dealNo === deal) {
+      const acts = E.legalActions(st, st.turn);
+      E.applyAction(st, st.turn, (acts.find((a) => a.type === 'discard_all') || acts[0]).key);
+      const total = st.deck.length + st.discard.length + st.hands.reduce((n, h) => n + h.length, 0);
+      assert.equal(total, 52);
+    }
+  }
+  assert.deepEqual(sizes, [5, 5, 3, 5, 5]);
 });
 
 test('le bot propose toujours un coup légal et l’échange donne une carte de sa main', () => {
@@ -336,10 +411,122 @@ function checkInvariants(st) {
   assert.equal(total, 52, 'cartes perdues ou dupliquées');
 }
 
+/** Phase d'échange avec des mains choisies et un plateau construit à la main. */
+function exchangeSetup(hands) {
+  const st = setup({ hands });
+  st.phase = 'exchange';
+  st.turn = null;
+  return st;
+}
+
+test('échange du bot : un partenaire coincé reçoit l’As ou le Roi, même le seul', () => {
+  // Début de partie, personne n'est sorti : le bot (place 0) donne sa seule carte de sortie au partenaire (place 2).
+  let st = exchangeSetup([['2S', '3H', 'KD', '9C', '6S'], [], [], []]);
+  assert.equal(botExchange(st, 0), 'KD');
+  // Avec un As et un Roi : il donne l'As et garde le Roi (qui peut aussi avancer de 13).
+  st = exchangeSetup([['KD', '2S', 'AH', '9C', '6S'], [], [], []]);
+  assert.equal(botExchange(st, 0), 'AH');
+  // Même chose quand le bot a déjà un pion en jeu.
+  st = exchangeSetup([['2S', 'KD', '9C', '6S', '5H'], [], [], []]);
+  place(st, 0, 0, abs(0, 20));
+  assert.equal(botExchange(st, 0), 'KD');
+});
+
+test('échange du bot : coincé lui-même, il garde sa seule carte de sortie si le partenaire peut jouer', () => {
+  const st = exchangeSetup([['2S', 'KD', '9C', '6S', '5H'], [], [], []]);
+  place(st, 2, 0, abs(2, 30));
+  assert.notEqual(botExchange(st, 0), 'KD');
+});
+
+test('échange du bot : il donne la carte qui fait rentrer un pion du partenaire', () => {
+  const st = exchangeSetup([['2S', '9D', '5H', '3C', 'QS'], [], [], []]);
+  place(st, 0, 0, abs(0, 20));
+  place(st, 2, 0, abs(2, 66)); // 4 cases avant l'entrée de sa maison : le 5 le fait rentrer
+  assert.equal(botExchange(st, 0), '5H');
+});
+
+test('échange du bot : partenaire coincé et pas de carte de sortie, il prépare la suite avec le 4', () => {
+  // Sortir puis reculer de 4 place le pion juste devant sa maison.
+  const st = exchangeSetup([['2H', '9D', '4S', '3C', '6S'], [], [], []]);
+  place(st, 0, 0, abs(0, 20));
+  assert.equal(botExchange(st, 0), '4S');
+});
+
+test('échange du bot : un 7 au partenaire qui a deux adversaires juste devant lui', () => {
+  const st = exchangeSetup([['7H', '2S', '9C', '3D', '6S'], [], [], []]);
+  place(st, 0, 0, abs(0, 30));
+  place(st, 2, 0, abs(2, 20));
+  place(st, 1, 0, abs(2, 22)); // deux adversaires 2 et 5 cases devant le partenaire :
+  place(st, 3, 0, abs(2, 25)); // le 7 les mange tous les deux
+  assert.equal(botExchange(st, 0), '7H');
+});
+
+test('échange du bot : la carte qui fait tomber pile sur un adversaire', () => {
+  const st = exchangeSetup([['2S', '9C', '6D', '3H', '10S'], [], [], []]);
+  place(st, 0, 0, abs(0, 30));
+  place(st, 2, 0, abs(2, 20));
+  place(st, 1, 0, abs(2, 26)); // adversaire 6 cases devant le partenaire
+  assert.equal(botExchange(st, 0), '6D');
+});
+
+test('échange du bot : pas de 7 au partenaire coincé, même avec des adversaires devant sa case départ', () => {
+  // Sans pion sorti, il ne pourrait pas jouer ce 7.
+  const st = exchangeSetup([['7H', '2S', '9C', '3D', '6S'], [], [], []]);
+  place(st, 0, 0, abs(0, 30));
+  place(st, 1, 0, abs(2, 2));
+  place(st, 3, 0, abs(2, 5));
+  assert.notEqual(botExchange(st, 0), '7H');
+});
+
+test('échange du bot : il garde son 7 quand il ne sert à rien de spécial au partenaire', () => {
+  const st = exchangeSetup([['7H', '2S', '9C', '3D', '6S'], [], [], []]);
+  place(st, 0, 0, abs(0, 30));
+  place(st, 2, 0, abs(2, 30));
+  assert.notEqual(botExchange(st, 0), '7H');
+});
+
+test('échange du bot : un 4 au partenaire qui vient de sortir un pion', () => {
+  // Reculer de 4 depuis la case départ place le pion juste devant sa maison.
+  const st = exchangeSetup([['2H', '9D', '4S', '3C', '10S'], [], [], []]);
+  place(st, 0, 0, abs(0, 30));
+  place(st, 2, 0, abs(2, 0), true);
+  assert.equal(botExchange(st, 0), '4S');
+});
+
+test('niveaux des bots : coups toujours légaux, et le fort bat nettement le facile', () => {
+  let fortWins = 0;
+  const N = 60;
+  for (let g = 0; g < N; g++) {
+    const fortTeam = g % 2;
+    const st = E.createGame({ seed: 4242 + g, dealer: g % 4 });
+    let rnd = 99 + g;
+    const random = () => ((rnd = (rnd * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (let n = 0; n < 4000 && st.phase !== 'over'; n++) {
+      if (st.phase === 'exchange') {
+        for (let s = 0; s < 4; s++) {
+          if (st.exchange[s] || st.phase !== 'exchange') continue;
+          const c = botExchange(st, s, E.teamOf(s) === fortTeam ? 'fort' : 'facile', random);
+          assert.ok(st.hands[s].includes(c));
+          E.chooseExchange(st, s, c);
+        }
+        continue;
+      }
+      const seat = st.turn;
+      const lvl = E.teamOf(seat) === fortTeam ? 'fort' : 'facile';
+      const plan = botPlan(st, seat, random, lvl);
+      assert.ok(keys(st).includes(plan[0]), `coup illégal du bot ${lvl}`);
+      E.applyAction(st, seat, plan[0]);
+    }
+    assert.equal(st.phase, 'over');
+    if (st.winner === fortTeam) fortWins++;
+  }
+  assert.ok(fortWins >= N * 0.75, `le bot fort ne gagne que ${fortWins}/${N} parties contre le facile`);
+});
+
 test('parties complètes bot contre bot (invariants à chaque coup)', () => {
   let finished = 0;
   for (let g = 0; g < 12; g++) {
-    const options = { blockedHand: g % 3 === 0 ? 'all' : 'one', sevenEatsTeam: g % 4 !== 1 };
+    const options = { blockedHand: g % 3 === 0 ? 'all' : 'one', sevenEatsTeam: g % 4 !== 1, dealMode: g % 2 ? 'five' : 'classic' };
     const st = E.createGame({ seed: 1000 + g, options });
     let rng = 12345 + g;
     const random = () => ((rng = (rng * 1103515245 + 12345) >>> 0) / 2 ** 32);

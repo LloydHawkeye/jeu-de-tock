@@ -1,6 +1,6 @@
 # Protocole client ⇄ serveur
 
-Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Chaque message est un objet JSON avec un champ `t` (type). Le serveur est l'unique arbitre : il calcule les coups légaux et les envoie au joueur dont c'est le tour. Le client renvoie seulement la **clé** du coup choisi.
+Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Le même protocole est parlé par le serveur Node (`server/`) et par le jeu Godot quand il héberge lui-même la partie (`godot/scripts/host/`). Chaque message est un objet JSON avec un champ `t` (type). Le serveur est l'unique arbitre : il calcule les coups légaux et les envoie au joueur dont c'est le tour. Le client renvoie seulement la **clé** du coup choisi.
 
 ## Client → serveur
 
@@ -12,12 +12,13 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Chaque message
 | `leave` | — | Quitte la partie (en cours de jeu, un bot prend la place). |
 | `rename` | `name` | Change de nom. |
 | `sit` | `seat` (0 à 3) | Prend une place libre (dans le salon) ou la place d'un bot (en cours de partie). |
-| `add_bot` / `clear_seat` | `seat` | Hôte, dans le salon : ajoute un bot ou libère une place. |
-| `options` | `options: {blockedHand: 'one'\|'all', sevenEatsTeam: bool}` | Hôte, dans le salon. |
+| `add_bot` / `clear_seat` | `seat` | Hôte, dans le salon : ajoute un bot (niveau moyen) ou libère une place. |
+| `bot_level` | `seat`, `level: 'facile'\|'moyen'\|'fort'` | Hôte, dans le salon : niveau du bot de cette place. |
+| `options` | `options: {blockedHand: 'one'\|'all', sevenEatsTeam: bool, dealMode: 'classic'\|'five'}` | Hôte, dans le salon. `blockedHand: 'all'` : un joueur bloqué défausse toute sa main seulement s'il ne peut plus jouer de la donne (aucun pion sur la piste), sinon une carte. `dealMode: 'five'` (défaut) : toujours 5 cartes (donnes 5, 5 puis 3) ; `'classic'` : 5, 4, 4. |
 | `start` | — | Hôte : lance la partie (les places vides deviennent des bots). Sert aussi pour la revanche. |
 | `to_lobby` | — | Hôte, partie terminée : retour au salon. |
 | `exchange` | `card` | Phase d'échange : carte donnée au partenaire. |
-| `act` | `key` | Joue le coup dont la clé figure dans `me.actions`. |
+| `act` | `key` | Joue le coup dont la clé figure dans `me.actions`. Quand un pion peut entrer dans sa maison, un second coup passe devant elle : même clé suivie de `\|piste` (ex. `move\|5H\|0.2\|piste`, `seven\|7S\|0.2\|3\|piste`). |
 | `chat` | `text` | Message dans la discussion. |
 | `ping` | `ts?` | Le serveur répond `pong`. |
 
@@ -26,6 +27,7 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Chaque message
 | `t` | Contenu |
 |---|---|
 | `welcome` | `clientId` (à conserver), `name`, `roomCode` (ou `null`). |
+| `server_info` | `publicUrl` (adresse du tunnel cloudflared, ou `null`), `lanUrls` (adresses du réseau local, ex. `http://192.168.1.12:3000`), `host` (`'node'` ou `'godot'`). Envoyé après `welcome`, puis à chaque ouverture ou fermeture du tunnel : sert à afficher les liens d'invitation. |
 | `state` | `room`, `game` (ou `null` dans le salon) et `me` (ou `null` pour un spectateur). Envoyé à chaque changement. |
 | `chat` | `message: {from, seat, text, ts, system?}` |
 | `chat_history` | `messages: [...]` |
@@ -37,10 +39,11 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Chaque message
 ```jsonc
 {
   "code": "K7QX2", "status": "lobby" | "playing" | "finished",
-  "options": { "blockedHand": "one", "sevenEatsTeam": true },
+  "options": { "blockedHand": "one", "sevenEatsTeam": true, "dealMode": "five" },
   "youAreHost": true, "yourSeat": 0,
   "seats": [ { "kind": "human" | "bot" | "empty", "name": "Ginette", "connected": true,
-               "isYou": true, "isHost": true, "autopilot": false } ],
+               "isYou": true, "isHost": true, "autopilot": false,
+               "level": "moyen" /* bots seulement : facile | moyen | fort */ } ],
   "spectators": ["Marcel"]
 }
 ```

@@ -5,7 +5,7 @@
  */
 import { randomUUID, randomInt } from 'node:crypto';
 import * as E from './engine.js';
-import { botExchange, botPlan } from './bot.js';
+import { botExchange, botPlan, BOT_LEVELS, DEFAULT_BOT_LEVEL } from './bot.js';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LEN = 5;
@@ -40,8 +40,23 @@ export class RoomManager {
     Object.assign(this, { botDelay, sevenStepDelay, exchangeDelay, graceMs, roomTtlMs, logger });
     this.rooms = new Map();
     this.clients = new Map();
+    /** Adresse publique (tunnel cloudflared) et adresses du réseau local, à afficher pour inviter des amis. */
+    this.publicUrl = null;
+    this.lanUrls = [];
     this.cleanupTimer = setInterval(() => this.cleanup(), 60_000);
     this.cleanupTimer.unref?.();
+  }
+
+  // ---------------------------------------------------------------- adresses à partager
+
+  serverInfo() {
+    return { t: 'server_info', publicUrl: this.publicUrl, lanUrls: this.lanUrls, host: 'node' };
+  }
+
+  setPublicUrl(url) {
+    this.publicUrl = url || null;
+    const info = this.serverInfo();
+    for (const c of this.clients.values()) send(c.ws, info);
   }
 
   // ---------------------------------------------------------------- connexions
@@ -124,6 +139,7 @@ export class RoomManager {
     let room = client.roomCode ? this.rooms.get(client.roomCode) : null;
     if (client.roomCode && !room) client.roomCode = null;
     send(conn.ws, { t: 'welcome', clientId: id, name: client.name, roomCode: client.roomCode });
+    send(conn.ws, this.serverInfo());
     if (room) room.reconnected(client);
   }
 
@@ -281,7 +297,7 @@ class Room {
     if (seat >= 0) {
       if (this.status === 'lobby') this.seats[seat] = null;
       else {
-        this.seats[seat] = { kind: 'bot', name: this.botName() };
+        this.seats[seat] = { kind: 'bot', name: this.botName(), level: DEFAULT_BOT_LEVEL };
         this.systemChat(`${client.name} a quitté la partie : ${this.seats[seat].name} (bot) prend sa place.`);
       }
     }
@@ -317,6 +333,8 @@ class Room {
         return this.addBot(client, msg.seat);
       case 'clear_seat':
         return this.clearSeat(client, msg.seat);
+      case 'bot_level':
+        return this.setBotLevel(client, msg.seat, msg.level);
       case 'options':
         return this.setOptions(client, msg.options);
       case 'start':
@@ -358,7 +376,19 @@ class Room {
     this.requireLobby();
     const seat = this.seatIndex(seatV);
     if (this.seats[seat]) throw new UserError('Cette place est déjà prise.');
-    this.seats[seat] = { kind: 'bot', name: this.botName() };
+    this.seats[seat] = { kind: 'bot', name: this.botName(), level: DEFAULT_BOT_LEVEL };
+    this.update();
+  }
+
+  /** Niveau d'un bot (facile, moyen, fort), choisi par l'hôte dans le salon. */
+  setBotLevel(client, seatV, level) {
+    this.requireHost(client);
+    this.requireLobby();
+    const seat = this.seatIndex(seatV);
+    const st = this.seats[seat];
+    if (!st || st.kind !== 'bot') throw new UserError("Il n'y a pas de bot à cette place.");
+    if (!Object.hasOwn(BOT_LEVELS, level)) throw new UserError('Niveau inconnu.');
+    st.level = level;
     this.update();
   }
 
@@ -383,7 +413,7 @@ class Room {
   start(client) {
     this.requireHost(client);
     if (this.status === 'playing') throw new UserError('La partie est déjà commencée.');
-    for (let s = 0; s < 4; s++) if (!this.seats[s]) this.seats[s] = { kind: 'bot', name: this.botName() };
+    for (let s = 0; s < 4; s++) if (!this.seats[s]) this.seats[s] = { kind: 'bot', name: this.botName(), level: DEFAULT_BOT_LEVEL };
     this.game = E.createGame({ options: this.options });
     this.status = 'playing';
     this.botPlans.clear();
@@ -480,7 +510,7 @@ class Room {
       yourSeat: seat >= 0 ? seat : null,
       seats: this.seats.map((st) => {
         if (!st) return { kind: 'empty', name: '', connected: false };
-        if (st.kind === 'bot') return { kind: 'bot', name: st.name, connected: true };
+        if (st.kind === 'bot') return { kind: 'bot', name: st.name, connected: true, level: st.level ?? DEFAULT_BOT_LEVEL };
         const connected = this.isConnected(st.clientId);
         const since = this.disconnectedAt.get(st.clientId);
         return {
@@ -514,6 +544,12 @@ class Room {
   }
 
   // ---------------------------------------------------------------- bots & pilote automatique
+
+  /** Niveau de jeu d'une place : celui du bot, ou « fort » pour le pilote automatique d'un joueur absent. */
+  botLevel(seat) {
+    const st = this.seats[seat];
+    return st?.kind === 'bot' ? st.level ?? DEFAULT_BOT_LEVEL : 'fort';
+  }
 
   /** Instant à partir duquel la place est jouée automatiquement (Infinity : humain présent). */
   autoAt(seat, now) {
@@ -555,7 +591,7 @@ class Room {
     this.timer = null;
     const g = this.game;
     if (!g || g.version !== version || g.phase !== 'exchange') return this.schedule();
-    for (const s of seats) if (!g.exchange[s] && g.phase === 'exchange') E.chooseExchange(g, s, botExchange(g, s));
+    for (const s of seats) if (!g.exchange[s] && g.phase === 'exchange') E.chooseExchange(g, s, botExchange(g, s, this.botLevel(s)));
     this.gameChanged();
   }
 
@@ -565,12 +601,12 @@ class Room {
     if (!g || g.version !== version || g.turn !== seat || g.phase !== 'play') return this.schedule();
     try {
       let plan = this.botPlans.get(seat);
-      let keys = plan && plan.version === version ? plan.keys : botPlan(g, seat);
+      let keys = plan && plan.version === version ? plan.keys : botPlan(g, seat, Math.random, this.botLevel(seat));
       if (!keys.length) return;
       try {
         E.applyAction(g, seat, keys[0]);
       } catch {
-        keys = botPlan(g, seat);
+        keys = botPlan(g, seat, Math.random, this.botLevel(seat));
         E.applyAction(g, seat, keys[0]);
       }
       if (keys.length > 1 && g.turn === seat && g.seven) this.botPlans.set(seat, { version: g.version, keys: keys.slice(1) });
