@@ -70,6 +70,7 @@ function cardCost(b, seat, rank) {
   switch (rank) {
     case 'A':
     case 'K':
+    case E.JOKER:
       return inBase ? 7 : 1.5;
     case '7':
       return 4;
@@ -82,10 +83,12 @@ function cardCost(b, seat, rank) {
   }
 }
 
-const isEntryCard = (c) => E.cardRank(c) === 'A' || E.cardRank(c) === 'K';
+const isEntryCard = (c) => ['A', 'K', E.JOKER].includes(E.cardRank(c));
 const SEVEN_KEEP = 6;
+/** Un joker vaut plus que son meilleur coup immédiat : il fait aussi piocher une carte et rejouer. */
+const JOKER_KEEP = 8;
 
-/** Le joueur a-t-il un pion sur la piste (sinon seuls un As ou un Roi lui permettent de jouer) ? */
+/** Le joueur a-t-il un pion sur la piste (sinon seuls un As, un Roi ou un joker lui permettent de jouer) ? */
 function hasPawnOnTrack(b, seat) {
   return b.pawns[E.controlledSeat(b, seat)].some(E.isTrack);
 }
@@ -119,8 +122,8 @@ export function cardGain(board, options, seat, card) {
 
 /**
  * Carte donnée au partenaire pendant l'échange : celle qui l'aide le plus en nous coûtant le moins.
- * Un partenaire coincé (aucun pion sur la piste) ne peut jouer qu'avec un As ou un Roi : il en reçoit un
- * dès qu'on en a, même le seul (on garde le Roi si on a aussi un As, il avance de 13).
+ * Un partenaire coincé (aucun pion sur la piste) ne peut jouer qu'avec un As, un Roi ou un joker : il en
+ * reçoit un dès qu'on en a, même le seul (plutôt l'As, puis le Roi : le joker, qui fait rejouer, se garde).
  */
 export function botExchange(state, seat, level = 'fort', random = Math.random) {
   const cfg = levelOf(level);
@@ -132,7 +135,8 @@ export function botExchange(state, seat, level = 'fort', random = Math.random) {
   const partnerSeat = E.controlledSeat(b, partner);
   const partnerStuck = isStuck(b, partner);
   const entries = hand.filter(isEntryCard);
-  if (partnerStuck && entries.length) return entries.find((c) => E.cardRank(c) === 'A') ?? entries[0];
+  if (partnerStuck && entries.length)
+    return entries.find((c) => E.cardRank(c) === 'A') ?? entries.find((c) => E.cardRank(c) === 'K') ?? entries[0];
 
   // Partenaire coincé sans qu'on puisse le sortir : aucune carte ne lui sert pour l'instant (un 7 ou une
   // capture devant sa case départ ne lui servent à rien sans pion sorti). Seul un 4 prépare vraiment la
@@ -155,8 +159,9 @@ export function botExchange(state, seat, level = 'fort', random = Math.random) {
     const rank = E.cardRank(c);
     const forPartner = partnerStuck && rank !== '4' ? null : cardGain(partnerBoard, opts, partner, c);
     const forMe = cardGain(b, opts, seat, c);
-    // Le 7 vaut plus que son meilleur coup immédiat (il se répartit) : on ne le donne que s'il sert vraiment.
-    const keep = rank === '7' && forMe !== null ? SEVEN_KEEP : 0;
+    // Le 7 vaut plus que son meilleur coup immédiat (il se répartit), le joker aussi (il fait rejouer) :
+    // on ne les donne que s'ils servent vraiment.
+    const keep = forMe === null ? 0 : rank === '7' ? SEVEN_KEEP : rank === E.JOKER ? JOKER_KEEP : 0;
     let score = partnerWeight * (forPartner ?? -3) - 0.9 * ((forMe ?? -3) + keep);
     // Coincés nous-mêmes avec une seule carte de sortie : on la garde.
     if (meStuck && isEntryCard(c) && entries.length === 1) score -= 40;
@@ -243,6 +248,10 @@ export function botPlan(state, seat, random = Math.random, level = 'fort') {
       if (!plan.keys.length) continue;
       score = plan.score - cardCost(b, seat, '7');
       keys = plan.keys;
+    } else if (a.type === 'pass') {
+      // Après un joker : garder ses cartes pour plus tard, si aucun coup ne vaut ce qu'il coûte.
+      score = evaluate(b, seat);
+      keys = [a.key];
     } else {
       const nb = E.cloneBoard(b);
       E.applyActionToBoard(nb, a);

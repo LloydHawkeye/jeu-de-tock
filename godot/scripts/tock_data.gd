@@ -23,8 +23,8 @@ const TEXT := Color("#eef5ef")
 const MUTED := Color("#a4bdb0")
 const DANGER := Color("#ff6b6b")
 
-const RANK_NAME := {"A": "As", "J": "Valet", "Q": "Dame", "K": "Roi"}
-const RANK_CORNER := {"A": "A", "J": "V", "Q": "D", "K": "R"}
+const RANK_NAME := {"A": "As", "J": "Valet", "Q": "Dame", "K": "Roi", "JK": "Joker"}
+const RANK_CORNER := {"A": "A", "J": "V", "Q": "D", "K": "R", "JK": ""} # joker : une étoile dessinée
 
 ## Pouvoir écrit sur chaque carte (même texte que le client web et CARTES.md).
 const CARD_POWERS := {
@@ -41,6 +41,8 @@ const CARD_POWERS := {
 	"J": {"icon": "swap", "pill": "ÉCHANGE", "text": "Échanger", "small": "un de tes pions avec un autre pion"},
 	"Q": {"big": "+12", "text": "Avancer de 12"},
 	"K": {"big": "+13", "pill": "SORTIR", "text": "Sortir un pion", "small": "ou avancer de 13"},
+	# Variante de table : 2 jokers, JKR (rouge) et JKB (noir).
+	"JK": {"big": "+18", "ribbon": "PIOCHE + REJOUE", "text": "Sortir un pion", "small": "ou avancer de 18", "note": "puis pioche une carte et rejoue"},
 }
 
 const RULES_BBCODE := """[b]But :[/b] être la première équipe à rentrer ses [b]8 pions[/b] (les siens et ceux du partenaire). Partenaires face à face : [b]Rouge & Jaune[/b] contre [b]Bleu & Vert[/b].
@@ -56,6 +58,9 @@ const RULES_BBCODE := """[b]But :[/b] être la première équipe à rentrer ses 
 [color=#ff8a80][b]7[/b] : avancer de 7, divisible entre plusieurs pions (4+3, 3+2+1+1…). Il doit être joué en entier et [b]mange tous les pions sur son passage[/b] ![/color]
 [b]4[/b] : reculer de 4
 [b]2 3 5 6 8 9 10[/b] : avancer d'autant de cases
+[color=#c9a8ff][b]Joker[/b] (option de la table, 2 jokers) : sortir un pion [i]ou[/i] avancer de 18, puis [b]piocher une carte[/b] et rejouer tout de suite [i]ou[/i] plus tard.[/color]
+
+[b]Jokers :[/b] le paquet a 54 cartes, mais les donnes n'en distribuent que 52 ; les 2 qui restent servent aux pioches des jokers. Après un joker, on pioche une carte du paquet en cours, puis on rejoue tout de suite, ou on garde ses cartes pour plus tard (bouton « Rejouer plus tard »). En fin de donne, un joueur qui a encore des cartes continue à jouer seul jusqu'à les avoir toutes jouées.
 
 [b]Manger :[/b] un pion qui termine son déplacement sur un autre pion le renvoie dans son enclos (même celui du partenaire). On ne s'arrête jamais sur son propre pion ; on saute librement les autres.
 
@@ -84,6 +89,8 @@ static func power_text(card: String) -> String:
 	var t: String = p.get("text", "")
 	if p.has("small"):
 		t += " " + p["small"]
+	if p.has("note"):
+		t += ", " + p["note"]
 	return t
 
 

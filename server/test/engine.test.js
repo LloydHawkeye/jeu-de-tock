@@ -408,7 +408,7 @@ function checkInvariants(st) {
     }
   }
   const total = st.deck.length + st.discard.length + st.hands.reduce((n, h) => n + h.length, 0);
-  assert.equal(total, 52, 'cartes perdues ou dupliquées');
+  assert.equal(total, E.deckSize(st.options), 'cartes perdues ou dupliquées');
 }
 
 /** Phase d'échange avec des mains choisies et un plateau construit à la main. */
@@ -547,4 +547,126 @@ test('parties complètes bot contre bot (invariants à chaque coup)', () => {
     if (st.phase === 'over') finished++;
   }
   assert.ok(finished >= 10, `seulement ${finished} parties terminées sur 12`);
+});
+
+// ---------------------------------------------------------------------------- variante « jokers »
+
+test('jokers : option de la table, paquet de 54 cartes', () => {
+  assert.equal(E.normalizeOptions({}).jokers, false);
+  assert.equal(E.normalizeOptions({ jokers: true }).jokers, true);
+  assert.equal(E.normalizeOptions({ jokers: 'oui' }).jokers, false);
+  assert.equal(E.fullDeck().length, 52);
+  assert.deepEqual(E.fullDeck(true).slice(-2), ['JKR', 'JKB']);
+  const st = E.createGame({ seed: 3, dealer: 0, options: { jokers: true } });
+  assert.equal(st.deck.length + st.hands.flat().length, 54);
+  assert.equal(E.publicState(st).deckSize, 54);
+  assert.equal(E.publicState(E.createGame({ seed: 3 })).deckSize, 52);
+  // Les jokers se rangent après le Roi dans la main affichée.
+  assert.deepEqual(E.sortHand(['JKB', 'KS', 'JKR', 'AS']), ['AS', 'KS', 'JKR', 'JKB']);
+});
+
+test('joker : sortir un pion ou avancer de 18, puis piocher une carte et rejouer', () => {
+  const st = setup({ hands: [['JKR', '5S'], ['2H'], ['3H'], ['4H']], options: { jokers: true } });
+  place(st, 0, 0, 10);
+  st.deck.push('9C');
+  assert.ok(keys(st).includes('enter|JKR'));
+  assert.equal(find(st, (a) => a.key === 'move|JKR|0.0').to, 28);
+  E.applyAction(st, 0, 'move|JKR|0.0');
+  assert.equal(st.board.pawns[0][0], 28);
+  assert.equal(st.turn, 0, 'le joker ne termine pas le tour');
+  assert.equal(st.replay, true);
+  assert.deepEqual(st.hands[0], ['5S', '9C']);
+  assert.equal(E.privateState(st, 0).drawn, '9C');
+  assert.equal(E.publicState(st).replay, true);
+  assert.ok(st.events.some((e) => e.type === 'draw' && e.seat === 0 && e.count === 1));
+  // Rejouer tout de suite (n'importe quelle carte jouable) ou plus tard.
+  assert.deepEqual(keys(st), ['move|5S|0.0', 'move|9C|0.0', 'pass']);
+  E.applyAction(st, 0, 'move|9C|0.0');
+  assert.equal(st.replay, false);
+  assert.equal(st.turn, 1);
+});
+
+test('joker : « Rejouer plus tard » garde les cartes, jouées seul en fin de donne', () => {
+  const st = setup({ hands: [['JKB', '5S'], ['2H'], ['3H'], ['4H']], options: { jokers: true } });
+  place(st, 0, 0, 10);
+  for (const s of [1, 2, 3]) place(st, s, 0, abs(s, 5));
+  st.deck.push('9C');
+  E.applyAction(st, 0, 'move|JKB|0.0');
+  E.applyAction(st, 0, 'pass');
+  assert.equal(st.replay, false);
+  assert.equal(st.turn, 1);
+  assert.deepEqual(st.hands[0], ['5S', '9C']);
+  for (const s of [1, 2, 3]) E.applyAction(st, s, E.legalActions(st, s)[0].key);
+  // Les autres n'ont plus de cartes : Rouge joue les siennes, seul.
+  const dealNo = st.dealNo;
+  assert.equal(st.turn, 0);
+  E.applyAction(st, 0, 'move|5S|0.0');
+  assert.equal(st.turn, 0);
+  assert.equal(st.phase, 'play');
+  E.applyAction(st, 0, 'move|9C|0.0');
+  assert.equal(st.phase, 'exchange');
+  assert.equal(st.dealNo, dealNo + 1);
+  assert.deepEqual(st.drawn, [null, null, null, null]);
+});
+
+test('joker : un 7 joué en rejouant peut être annulé sans perdre « Rejouer plus tard »', () => {
+  const st = setup({ hands: [['JKR', '7S'], ['2H'], ['3H'], ['4H']], options: { jokers: true } });
+  place(st, 0, 0, 10);
+  st.deck.push('9C');
+  E.applyAction(st, 0, 'enter|JKR');
+  assert.equal(st.board.pawns[0][1], 0);
+  const step = find(st, (a) => a.type === 'seven' && a.pawn[1] === 0 && a.steps === 3);
+  E.applyAction(st, 0, step.key);
+  assert.ok(!keys(st).includes('pass'), 'au milieu du 7 : le finir ou l’annuler');
+  E.applyAction(st, 0, 'seven_cancel');
+  assert.equal(st.replay, true);
+  assert.ok(keys(st).includes('pass'));
+});
+
+test('joker : le bot rejoue un bon coup, sinon il garde ses cartes pour plus tard', () => {
+  const st = setup({ hands: [['4S'], [], [], []], options: { jokers: true } });
+  place(st, 0, 0, abs(0, 40));
+  st.replay = true;
+  assert.deepEqual(botPlan(st, 0, () => 0.5), ['pass'], 'reculer de 4 ne vaut pas la peine');
+  st.hands[0] = ['5S'];
+  assert.deepEqual(botPlan(st, 0, () => 0.5), ['move|5S|0.0']);
+});
+
+test('joker : le partenaire coincé reçoit l’As ou le Roi avant le joker, le joker s’il est seul', () => {
+  const st = exchangeSetup([['JKR', 'KS', '9C', '2D', '3D'], [], [], []]);
+  place(st, 0, 0, abs(0, 30));
+  assert.equal(botExchange(st, 0), 'KS');
+  st.hands[0] = ['JKR', '9C', '2D', '3D', '5D'];
+  assert.equal(botExchange(st, 0), 'JKR');
+});
+
+test('jokers : parties complètes bot contre bot, chaque joker pioche bien une carte', () => {
+  let finished = 0;
+  let draws = 0;
+  for (let g = 0; g < 6; g++) {
+    const options = { jokers: true, dealMode: g % 2 ? 'five' : 'classic', blockedHand: g % 3 === 0 ? 'all' : 'one' };
+    const st = E.createGame({ seed: 7000 + g, options });
+    let rng = 777 + g;
+    const random = () => ((rng = (rng * 1103515245 + 12345) >>> 0) / 2 ** 32);
+    let plan = [];
+    for (let steps = 0; st.phase !== 'over' && steps < 20000; steps++) {
+      if (st.phase === 'exchange') {
+        for (let s = 0; s < 4; s++) if (!st.exchange[s]) E.chooseExchange(st, s, botExchange(st, s));
+      } else {
+        const seat = st.turn;
+        if (!plan.length) plan = botPlan(st, seat, random, ['fort', 'moyen', 'facile'][g % 3]);
+        E.applyAction(st, seat, plan.shift());
+        if (!st.seven) plan = [];
+        for (const ev of st.events)
+          if (ev.type === 'draw') {
+            assert.equal(ev.count, 1, 'le paquet ne doit jamais être vide pour un joker');
+            draws++;
+          }
+      }
+      checkInvariants(st);
+    }
+    if (st.phase === 'over') finished++;
+  }
+  assert.equal(finished, 6);
+  assert.ok(draws > 20, `seulement ${draws} jokers joués`);
 });

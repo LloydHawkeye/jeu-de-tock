@@ -18,6 +18,10 @@ const RANKS := ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"
 const SUITS := ["S", "H", "D", "C"]
 const DEAL_SIZES := [5, 4, 4]
 const COLOR_NAMES := ["Rouge", "Bleu", "Jaune", "Vert"]
+## Variante « jokers » : 2 jokers en plus dans le paquet (rouge et noir). Les donnes distribuent toujours
+## 52 cartes par paquet : les 2 qui restent servent aux pioches des jokers (un joker joué = une carte piochée).
+const JOKER := "JK"
+const JOKERS := ["JKR", "JKB"]
 const POWERS := {
 	"A": {"enter": true, "move": 1},
 	"2": {"move": 2},
@@ -32,6 +36,8 @@ const POWERS := {
 	"J": {"swap": true},
 	"Q": {"move": 12},
 	"K": {"enter": true, "move": 13},
+	# Joker : sortir un pion ou avancer de 18, puis piocher une carte et rejouer tout de suite ou plus tard.
+	"JK": {"enter": true, "move": 18, "joker": true},
 }
 
 
@@ -75,23 +81,35 @@ static func card_suit(c: String) -> String:
 static func normalize_options(o) -> Dictionary:
 	var d: Dictionary = o if o is Dictionary else {}
 	var eats = d.get("sevenEatsTeam", true)
+	var jokers = d.get("jokers", false)
 	return {
 		"blockedHand": "all" if str(d.get("blockedHand", "")) == "all" else "one",
 		"sevenEatsTeam": not (eats is bool and eats == false),
 		"dealMode": "classic" if str(d.get("dealMode", "")) == "classic" else "five",
+		"jokers": jokers is bool and jokers == true,
 	}
 
 
-static func full_deck() -> Array:
+static func full_deck(jokers := false) -> Array:
 	var deck := []
 	for s in SUITS:
 		for r in RANKS:
 			deck.append(r + s)
+	if jokers:
+		deck.append_array(JOKERS)
 	return deck
 
 
+## Nombre de cartes du paquet complet : 52, ou 54 avec les jokers.
+static func deck_size(options: Dictionary) -> int:
+	return RANKS.size() * SUITS.size() + (JOKERS.size() if options.get("jokers", false) else 0)
+
+
+## Rang d'une carte pour trier une main : As, 2..10, Valet, Dame, Roi, puis les jokers (rouge, noir).
 static func _card_order(c: String) -> int:
-	return RANKS.find(card_rank(c)) * 4 + SUITS.find(card_suit(c))
+	if card_rank(c) == JOKER:
+		return RANKS.size() * SUITS.size() + JOKERS.find(c)
+	return RANKS.find(card_rank(c)) * SUITS.size() + SUITS.find(card_suit(c))
 
 
 static func sort_hand(hand: Array) -> Array:
@@ -102,6 +120,8 @@ static func sort_hand(hand: Array) -> Array:
 
 static func rank_word(rank: String) -> String:
 	match rank:
+		JOKER:
+			return "un Joker"
 		"A":
 			return "un As"
 		"J":
@@ -467,6 +487,10 @@ static func legal_actions(state: Dictionary, seat: int) -> Array:
 	var acts2 := []
 	for card in hand:
 		acts2.append_array(card_actions(state, seat, card))
+	# Après un joker, rejouer tout de suite est permis, pas obligatoire : on peut garder ses cartes pour plus tard.
+	if state.get("replay", false):
+		acts2.append({"key": "pass", "type": "pass", "label": "Rejouer plus tard"})
+		return acts2
 	if not acts2.is_empty():
 		return acts2
 	# Option « toute la main » : seulement quand il ne pourra plus jouer de la donne ; sinon une carte.
@@ -502,6 +526,8 @@ static func create_game(options := {}, rng_seed := -1, dealer := -1) -> Dictiona
 		"received": [null, null, null, null],
 		"turn": null,
 		"seven": null,
+		"replay": false, # après un joker : le joueur peut rejouer tout de suite (ou passer)
+		"drawn": [null, null, null, null], # dernière carte piochée avec un joker, par joueur (pendant la donne)
 		"winner": null,
 		"lastPlay": null,
 		"version": 0,
@@ -515,14 +541,16 @@ static func create_game(options := {}, rng_seed := -1, dealer := -1) -> Dictiona
 
 static func start_deal(state: Dictionary) -> void:
 	var n := 0
+	# Avec les jokers, le paquet a 54 cartes : les donnes en distribuent 52, les 2 autres servent aux pioches des jokers.
+	var jokers: bool = state["options"].get("jokers", false)
 	if state["options"]["dealMode"] == "five":
 		if state["deck"].size() < SEATS:
-			state["deck"] = shuffle(state, full_deck())
+			state["deck"] = shuffle(state, full_deck(jokers))
 			state["discard"] = []
 		n = mini(5, int(floor(state["deck"].size() / float(SEATS))))
 	else:
 		if int(state["cycle"]) == 0:
-			state["deck"] = shuffle(state, full_deck())
+			state["deck"] = shuffle(state, full_deck(jokers))
 			state["discard"] = []
 		n = DEAL_SIZES[int(state["cycle"])]
 	state["cardsThisDeal"] = n
@@ -533,8 +561,10 @@ static func start_deal(state: Dictionary) -> void:
 	state["phase"] = "exchange"
 	state["exchange"] = [null, null, null, null]
 	state["received"] = [null, null, null, null]
+	state["drawn"] = [null, null, null, null]
 	state["turn"] = null
 	state["seven"] = null
+	state["replay"] = false
 	state["events"].append({"type": "deal", "dealNo": state["dealNo"], "cards": n})
 	add_log(state, null, "Donne n°%d : %d cartes chacun (donneur : {p%d}). Échangez une carte avec votre partenaire." % [state["dealNo"], n, state["dealer"]])
 
@@ -587,7 +617,24 @@ static func check_win(state: Dictionary) -> bool:
 	return false
 
 
+## Joker : le joueur pioche une carte du paquet en cours (les 2 cartes que les donnes laissent dans le paquet
+## suffisent toujours), puis il peut rejouer tout de suite ou garder ses cartes pour plus tard.
+static func joker_draw(state: Dictionary, seat: int) -> void:
+	var card = null
+	if not state["deck"].is_empty():
+		card = state["deck"].pop_back()
+		state["hands"][seat].append(card)
+		state["drawn"][seat] = card
+	state["replay"] = true
+	state["events"].append({"type": "draw", "seat": seat, "count": 1 if card != null else 0})
+	if card != null:
+		add_log(state, seat, "{p%d} pioche une carte et peut rejouer tout de suite ou plus tard." % seat)
+	else:
+		add_log(state, seat, "Le paquet est vide : {p%d} ne pioche rien, mais peut rejouer tout de suite ou plus tard." % seat)
+
+
 static func end_turn(state: Dictionary) -> void:
+	state["replay"] = false
 	if check_win(state):
 		return
 	for k in range(1, SEATS + 1):
@@ -648,6 +695,15 @@ static func apply_action(state: Dictionary, seat: int, key: String) -> String:
 			for k in a["captures"].size():
 				state["events"].append({"type": "capture", "pawn": a["captures"][k], "from": cap_from[k]})
 			add_log(state, seat, "{p%d} joue %s : %s." % [seat, rank_word(card_rank(a["card"])), move_text(seat, s, a)])
+			if card_rank(a["card"]) == JOKER:
+				# Le joker ne termine pas le tour : on pioche, puis on rejoue tout de suite ou plus tard.
+				if not check_win(state):
+					joker_draw(state, seat)
+			else:
+				end_turn(state)
+		"pass":
+			state["events"].append({"type": "pass", "seat": seat})
+			add_log(state, seat, "{p%d} garde ses cartes pour plus tard." % seat)
 			end_turn(state)
 		"swap":
 			var s2: int = a["pawn"][0]
@@ -739,8 +795,10 @@ static func public_state(state: Dictionary, log_count := 40) -> Dictionary:
 		"handCounts": hand_counts,
 		"exchanged": exchanged,
 		"seven": seven,
+		"replay": state["replay"],
 		"lastPlay": state["lastPlay"],
 		"deckCount": state["deck"].size(),
+		"deckSize": deck_size(state["options"]),
 		"discardCount": state["discard"].size(),
 		"winner": state["winner"],
 		"options": state["options"].duplicate(),
@@ -755,5 +813,6 @@ static func private_state(state: Dictionary, seat: int) -> Dictionary:
 		"hand": sort_hand(state["hands"][seat]),
 		"exchangeCard": state["exchange"][seat],
 		"received": state["received"][seat],
+		"drawn": state["drawn"][seat],
 		"actions": legal_actions(state, seat),
 	}

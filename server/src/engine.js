@@ -25,6 +25,12 @@ export const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q
 export const SUITS = ['S', 'H', 'D', 'C']; // pique, cœur, carreau, trèfle
 export const DEAL_SIZES = [5, 4, 4]; // 5 + 4 + 4 = 13 cartes × 4 joueurs = 52
 export const COLOR_NAMES = ['Rouge', 'Bleu', 'Jaune', 'Vert'];
+/**
+ * Variante « jokers » : 2 jokers en plus dans le paquet (rouge et noir). Les donnes distribuent toujours
+ * 52 cartes par paquet : les 2 qui restent servent aux pioches des jokers (un joker joué = une carte piochée).
+ */
+export const JOKER = 'JK';
+export const JOKERS = ['JKR', 'JKB'];
 
 /** Pouvoir de chaque carte (c'est aussi ce qui est écrit dessus). */
 export const POWERS = Object.freeze({
@@ -41,6 +47,8 @@ export const POWERS = Object.freeze({
   J: { swap: true },
   Q: { move: 12 },
   K: { enter: true, move: 13 },
+  // Joker : sortir un pion ou avancer de 18, puis piocher une carte et rejouer tout de suite ou plus tard.
+  JK: { enter: true, move: 18, joker: true },
 });
 
 export const DEFAULT_OPTIONS = Object.freeze({
@@ -50,6 +58,8 @@ export const DEFAULT_OPTIONS = Object.freeze({
   sevenEatsTeam: true,
   /** 'classic' : donnes de 5, 4, 4 cartes ; 'five' : toujours 5 cartes (la dernière donne du paquet en a moins). */
   dealMode: 'five', // « toujours 5 cartes » (5, 5 puis 3) ; 'classic' : 5, 4, 4
+  /** true : 2 jokers en plus dans le paquet (sortir ou avancer de 18, puis piocher et rejouer). */
+  jokers: false,
 });
 
 export class RuleError extends Error {
@@ -80,28 +90,33 @@ export function normalizeOptions(o = {}) {
     blockedHand: o && o.blockedHand === 'all' ? 'all' : 'one',
     sevenEatsTeam: !(o && o.sevenEatsTeam === false),
     dealMode: o && o.dealMode === 'classic' ? 'classic' : 'five',
+    jokers: !!(o && o.jokers === true),
   };
 }
 
-export function fullDeck() {
+export function fullDeck(jokers = false) {
   const deck = [];
   for (const s of SUITS) for (const r of RANKS) deck.push(r + s);
+  if (jokers) deck.push(...JOKERS);
   return deck;
 }
 
-/** Ordre d'affichage d'une main (As, 2..10, Valet, Dame, Roi). */
+/** Nombre de cartes du paquet complet : 52, ou 54 avec les jokers. */
+export const deckSize = (options) => RANKS.length * SUITS.length + (options.jokers ? JOKERS.length : 0);
+
+/** Rang d'une carte pour trier une main : As, 2..10, Valet, Dame, Roi, puis les jokers (rouge, noir). */
+const cardOrder = (c) =>
+  cardRank(c) === JOKER ? RANKS.length * SUITS.length + JOKERS.indexOf(c) : RANKS.indexOf(cardRank(c)) * SUITS.length + SUITS.indexOf(cardSuit(c));
+
+/** Ordre d'affichage d'une main (As, 2..10, Valet, Dame, Roi, jokers). */
 export function sortHand(hand) {
-  return hand
-    .slice()
-    .sort(
-      (a, b) =>
-        RANKS.indexOf(cardRank(a)) - RANKS.indexOf(cardRank(b)) ||
-        SUITS.indexOf(cardSuit(a)) - SUITS.indexOf(cardSuit(b)),
-    );
+  return hand.slice().sort((a, b) => cardOrder(a) - cardOrder(b));
 }
 
 function rankWord(rank) {
   switch (rank) {
+    case JOKER:
+      return 'un Joker';
     case 'A':
       return 'un As';
     case 'J':
@@ -466,6 +481,8 @@ export function legalActions(state, seat) {
   const hand = state.hands[seat];
   const acts = [];
   for (const card of hand) acts.push(...cardActions(state, seat, card));
+  // Après un joker, rejouer tout de suite est permis, pas obligatoire : on peut garder ses cartes pour plus tard.
+  if (state.replay) return [...acts, { key: 'pass', type: 'pass', label: 'Rejouer plus tard' }];
   if (acts.length) return acts;
   // Option « toute la main » : seulement quand il ne pourra plus jouer de la donne ; sinon une carte.
   if (state.options.blockedHand === 'all' && cannotPlayThisDeal(state.board, seat))
@@ -499,6 +516,8 @@ export function createGame({ options = {}, seed, dealer } = {}) {
     received: [null, null, null, null],
     turn: null,
     seven: null,
+    replay: false, // après un joker : le joueur peut rejouer tout de suite (ou passer)
+    drawn: [null, null, null, null], // dernière carte piochée avec un joker, par joueur (pendant la donne)
     winner: null,
     lastPlay: null,
     version: 0,
@@ -512,16 +531,17 @@ export function createGame({ options = {}, seed, dealer } = {}) {
 
 function startDeal(state) {
   let n;
+  // Avec les jokers, le paquet a 54 cartes : les donnes en distribuent 52, les 2 autres servent aux pioches des jokers.
   if (state.options.dealMode === 'five') {
     // Toujours 5 cartes ; quand le paquet s'épuise, la dernière donne en a moins (52 = 5 + 5 + 3).
     if (state.deck.length < SEATS) {
-      state.deck = shuffle(state, fullDeck());
+      state.deck = shuffle(state, fullDeck(state.options.jokers));
       state.discard = [];
     }
     n = Math.min(5, Math.floor(state.deck.length / SEATS));
   } else {
     if (state.cycle === 0) {
-      state.deck = shuffle(state, fullDeck());
+      state.deck = shuffle(state, fullDeck(state.options.jokers));
       state.discard = [];
     }
     n = DEAL_SIZES[state.cycle];
@@ -533,8 +553,10 @@ function startDeal(state) {
   state.phase = 'exchange';
   state.exchange = [null, null, null, null];
   state.received = [null, null, null, null];
+  state.drawn = [null, null, null, null];
   state.turn = null;
   state.seven = null;
+  state.replay = false;
   state.events.push({ type: 'deal', dealNo: state.dealNo, cards: n });
   addLog(
     state,
@@ -588,7 +610,29 @@ function checkWin(state) {
   return false;
 }
 
+/**
+ * Joker : le joueur pioche une carte du paquet en cours (les 2 cartes que les donnes laissent dans le paquet
+ * suffisent toujours), puis il peut rejouer tout de suite ou garder ses cartes pour plus tard.
+ */
+function jokerDraw(state, seat) {
+  const card = state.deck.length ? state.deck.pop() : null;
+  if (card) {
+    state.hands[seat].push(card);
+    state.drawn[seat] = card;
+  }
+  state.replay = true;
+  state.events.push({ type: 'draw', seat, count: card ? 1 : 0 });
+  addLog(
+    state,
+    seat,
+    card
+      ? `{p${seat}} pioche une carte et peut rejouer tout de suite ou plus tard.`
+      : `Le paquet est vide : {p${seat}} ne pioche rien, mais peut rejouer tout de suite ou plus tard.`,
+  );
+}
+
 function endTurn(state) {
+  state.replay = false;
   if (checkWin(state)) return;
   for (let k = 1; k <= SEATS; k++) {
     const s = (state.turn + k) % SEATS;
@@ -634,6 +678,17 @@ export function applyAction(state, seat, key) {
       state.events.push({ type: 'move', pawn: a.pawn, from, path: a.path });
       a.captures.forEach((c, k) => state.events.push({ type: 'capture', pawn: c, from: capFrom[k] }));
       addLog(state, seat, `{p${seat}} joue ${rankWord(cardRank(a.card))} : ${moveText(seat, s, a)}.`);
+      if (cardRank(a.card) === JOKER) {
+        // Le joker ne termine pas le tour : on pioche, puis on rejoue tout de suite ou plus tard.
+        if (!checkWin(state)) jokerDraw(state, seat);
+        break;
+      }
+      endTurn(state);
+      break;
+    }
+    case 'pass': {
+      state.events.push({ type: 'pass', seat });
+      addLog(state, seat, `{p${seat}} garde ses cartes pour plus tard.`);
       endTurn(state);
       break;
     }
@@ -728,8 +783,10 @@ export function publicState(state, logCount = 40) {
     seven: state.seven
       ? { card: state.seven.card, remaining: state.seven.remaining, used: state.seven.used.map((u) => u.slice()) }
       : null,
+    replay: state.replay,
     lastPlay: state.lastPlay,
     deckCount: state.deck.length,
+    deckSize: deckSize(state.options),
     discardCount: state.discard.length,
     winner: state.winner,
     options: { ...state.options },
@@ -744,6 +801,7 @@ export function privateState(state, seat) {
     hand: sortHand(state.hands[seat]),
     exchangeCard: state.exchange[seat],
     received: state.received[seat],
+    drawn: state.drawn[seat],
     actions: legalActions(state, seat),
   };
 }

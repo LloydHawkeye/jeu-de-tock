@@ -14,6 +14,7 @@ var dimmed := false
 var selected := false
 var given := false
 var received := false
+var drawn := false # piochée avec un joker
 var compact := false
 var outline_color := Color(0, 0, 0, 0)
 var badge_text := ""
@@ -91,13 +92,15 @@ func _draw() -> void:
 		_draw_face(rect)
 	if dimmed or given:
 		draw_style_box(_box(Color(0.04, 0.09, 0.07, 0.45), radius), rect)
-	if received and not compact:
+	if (received or drawn) and not compact:
+		# Pastille « reçue » (donnée par le partenaire) ou « piochée » (avec un joker).
 		var font := get_theme_default_font()
 		var fs := int(w * 0.11)
-		var bw := w * 0.42
+		var label := "reçue" if received else "piochée"
+		var bw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + fs * 1.0
 		var br := Rect2(rect.position.x + w - bw - w * 0.04, rect.position.y + w * 0.04, bw, fs * 1.5)
-		draw_style_box(_box(Color("#3b82f6"), fs), br)
-		draw_string(font, Vector2(br.position.x, br.position.y + fs * 1.1), "reçue", HORIZONTAL_ALIGNMENT_CENTER, bw, fs, Color.WHITE)
+		draw_style_box(_box(Color("#3b82f6") if received else Color("#7c4dce"), fs), br)
+		draw_string(font, Vector2(br.position.x, br.position.y + fs * 1.1), label, HORIZONTAL_ALIGNMENT_CENTER, bw, fs, Color.WHITE)
 	if badge_text != "":
 		var font2 := get_theme_default_font()
 		var fs2 := int(w * 0.16)
@@ -114,17 +117,25 @@ func _draw_face(rect: Rect2) -> void:
 	var o := rect.position
 	var r := D.rank_of(card_id)
 	var s := D.suit_of(card_id)
-	var red := s == "H" or s == "D"
+	var joker := r == "JK"
+	var red := s == "H" or s == "D" or s == "R" # R : joker rouge
 	var ink := Color("#c3262f") if red else Color("#222222")
 	var p: Dictionary = D.CARD_POWERS.get(r, {})
 	if r == "7":
 		draw_style_box(_box(Color("#ffe8cf"), w * 0.09), rect)
-	# Coins : rang + couleur (haut gauche, et retourné en bas à droite)
+	elif joker:
+		draw_style_box(_box(Color("#ebe0ff"), w * 0.09), rect)
+	# Coins : rang + couleur (haut gauche, et retourné en bas à droite) ; une étoile pour le joker
 	var corner: String = D.RANK_CORNER.get(r, r)
 	var fc := int(w * 0.16)
-	_draw_corner(o + Vector2(w * 0.05, h * 0.03), corner, s, fc, ink, font)
-	draw_set_transform(o + Vector2(w, h), PI, Vector2.ONE)
-	_draw_corner(Vector2(w * 0.05, h * 0.03), corner, s, fc, ink, font)
+	for k in 2:
+		if k == 1:
+			draw_set_transform(o + Vector2(w, h), PI, Vector2.ONE)
+		var cp := Vector2(w * 0.05, h * 0.03) + (o if k == 0 else Vector2.ZERO)
+		if joker:
+			_draw_star(cp + Vector2(fc * 0.55, fc * 0.75), fc * 0.62, ink)
+		else:
+			_draw_corner(cp, corner, s, fc, ink, font)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# Symbole central
 	if p.get("icon", "") == "swap":
@@ -143,8 +154,9 @@ func _draw_face(rect: Rect2) -> void:
 		draw_string(font, Vector2(pr.position.x, pr.position.y + fp * 1.18), pill, HORIZONTAL_ALIGNMENT_CENTER, pw, fp, Color.WHITE)
 	if p.has("ribbon"):
 		var fr := int(w * 0.085)
-		draw_set_transform(o + Vector2(w * 0.5, h * 0.52), -0.14, Vector2.ONE)
-		draw_rect(Rect2(-w * 0.5, -fr * 0.85, w, fr * 1.7), Color("#b3261e"))
+		# Le texte du joker tient sur 3 lignes : son bandeau monte un peu pour ne pas le cacher.
+		draw_set_transform(o + Vector2(w * 0.5, h * (0.47 if joker else 0.52)), -0.14, Vector2.ONE)
+		draw_rect(Rect2(-w * 0.5, -fr * 0.85, w, fr * 1.7), Color("#6b3fb5") if joker else Color("#b3261e"))
 		draw_string(font, Vector2(-w * 0.5, fr * 0.38), p["ribbon"], HORIZONTAL_ALIGNMENT_CENTER, w, fr, Color.WHITE)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# Description
@@ -184,6 +196,15 @@ func _draw_suit(c: Vector2, sz: float, suit: String, col: Color) -> void:
 			draw_circle(c + Vector2(-sz * 0.47, sz * 0.12), sz * 0.42, col)
 			draw_circle(c + Vector2(sz * 0.47, sz * 0.12), sz * 0.42, col)
 			draw_colored_polygon(PackedVector2Array([c + Vector2(0, sz * 0.1), c + Vector2(sz * 0.3, sz * 1.05), c + Vector2(-sz * 0.3, sz * 1.05)]), col)
+
+
+## Étoile à 5 branches (coin du joker).
+func _draw_star(c: Vector2, radius: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for k in 10:
+		var a := -PI / 2.0 + k * PI / 5.0
+		pts.append(c + Vector2(cos(a), sin(a)) * (radius if k % 2 == 0 else radius * 0.45))
+	draw_colored_polygon(pts, col)
 
 
 func _draw_swap(c: Vector2, sz: float, col: Color) -> void:

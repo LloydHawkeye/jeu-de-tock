@@ -279,7 +279,7 @@ function afterState(prev) {
   const seat = mySeat();
   // Nouvelle donne : qui commencera (le premier joueur tourne à chaque donne) et paquet rebattu.
   if (g.phase === 'exchange' && (!prev || prev.dealNo !== g.dealNo)) {
-    const fresh = g.deckCount + 4 * g.cardsThisDeal === 52;
+    const fresh = g.deckCount + 4 * g.cardsThisDeal === (g.deckSize ?? 52);
     const title = g.dealNo === 1 ? 'Première donne' : fresh ? 'Paquet rebattu' : 'Nouvelle donne';
     showBanner(title, `${g.cardsThisDeal} cartes · ${starter() === seat ? 'tu commences' : `${seatName(starter())} commence`}`);
   }
@@ -291,6 +291,11 @@ function afterState(prev) {
     showBanner('À toi de jouer !', got);
     if (document.hidden) document.title = '● À toi de jouer ! — Tock';
   } else if (got) showBanner('Carte reçue', got);
+  // Joker joué : la carte piochée, et le choix de rejouer tout de suite ou plus tard.
+  if (seat !== null && g.replay && g.turn === seat && g.events?.some((e) => e.type === 'draw' && e.seat === seat)) {
+    sfx('turn');
+    showBanner('Joker : tu pioches', `${S.me?.drawn ? cardName(S.me.drawn) : 'paquet vide'} · rejoue tout de suite ou plus tard`);
+  }
   if (g.phase === 'over' && prev && prev.phase !== 'over') sfx('win');
 }
 
@@ -498,10 +503,13 @@ function renderLobby() {
          <div class="choices">
            <label><input type="radio" name="opt-deal" value="five" ${o.dealMode !== 'classic' ? 'checked' : ''}> toujours 5 (la dernière donne du paquet en a 3)</label>
            <label><input type="radio" name="opt-deal" value="classic" ${o.dealMode === 'classic' ? 'checked' : ''}> 5, puis 4, puis 4 (classique)</label>
-         </div></div>`
+         </div></div>
+       <label class="opt"><input type="checkbox" id="opt-jokers" ${o.jokers ? 'checked' : ''}>
+         <span><b>Jouer avec 2 jokers</b><small>Joker : sortir un pion ou avancer de 18, puis piocher une carte et rejouer tout de suite ou plus tard.</small></span></label>`
     : `<div class="opt"><span><b>Le 7 ${o.sevenEatsTeam ? 'mange tous les pions, même ceux de ton équipe' : 'ne mange que les adversaires'}</b></span></div>
        <div class="opt"><span><b>Joueur bloqué : il défausse ${o.blockedHand === 'all' ? "toute sa main s'il n'a aucun pion en jeu, sinon une carte" : 'une carte'}</b></span></div>
-       <div class="opt"><span><b>Distribution : ${o.dealMode === 'classic' ? '5, puis 4, puis 4 cartes' : 'toujours 5 cartes'}</b></span></div>`;
+       <div class="opt"><span><b>Distribution : ${o.dealMode === 'classic' ? '5, puis 4, puis 4 cartes' : 'toujours 5 cartes'}</b></span></div>
+       <div class="opt"><span><b>${o.jokers ? 'Avec 2 jokers (sortir ou avancer de 18, puis piocher et rejouer)' : 'Sans jokers'}</b></span></div>`;
 
   const free = room.seats.filter((s) => s.kind === 'empty').length;
   $('#btn-start').classList.toggle('hidden', !host);
@@ -525,12 +533,14 @@ $('#lobby-options').addEventListener('change', () => {
   const seven = $('#opt-seven');
   const blocked = $('input[name="opt-blocked"]:checked');
   const deal = $('input[name="opt-deal"]:checked');
+  const jokers = $('#opt-jokers');
   send({
     t: 'options',
     options: {
       sevenEatsTeam: seven ? seven.checked : true,
       blockedHand: blocked ? blocked.value : 'one',
       dealMode: deal ? deal.value : 'five',
+      jokers: jokers ? jokers.checked : false,
     },
   });
 });
@@ -644,10 +654,11 @@ function renderHand() {
     else if (g.seven && g.seven.card === c && g.turn === mySeat()) el.classList.add('selected');
     if (me.exchangeCard === c) el.classList.add('given');
     if (ui.selectedCard === c) el.classList.add('selected');
-    if (me.received === c && g.phase === 'play') {
+    const badge = me.received === c && g.phase === 'play' ? 'reçue' : me.drawn === c ? 'piochée' : '';
+    if (badge) {
       const b = document.createElement('span');
-      b.className = 'c-badge';
-      b.textContent = 'reçue';
+      b.className = `c-badge${badge === 'piochée' ? ' drawn' : ''}`;
+      b.textContent = badge;
       el.appendChild(b);
     }
     el.addEventListener('click', () => onCardClick(c));
@@ -712,6 +723,12 @@ function renderPrompt() {
         acts.filter((a) => a.type === 'seven' && refStr(a.pawn) === ui.selectedPawn).forEach((a) => add(button(a.label, () => act(a))));
       const cancel = acts.find((a) => a.type === 'seven_cancel');
       if (cancel) add(button('Annuler le 7', () => act(cancel), 'ghost'));
+    } else if (g.replay && !ui.selectedCard) {
+      // Après un joker : rejouer tout de suite, ou garder ses cartes pour plus tard.
+      const drew = me.drawn ? ` Tu as pioché : <b>${esc(cardName(me.drawn))}</b>.` : '';
+      html = acts.some((a) => a.type !== 'pass')
+        ? `Joker !${drew} Rejoue tout de suite en choisissant une carte, ou garde tes cartes pour plus tard.`
+        : `Joker !${drew} Aucune carte n'est jouable pour l'instant : garde-les pour plus tard.`;
     } else if (acts[0]?.type === 'discard_all') {
       html = 'Aucune carte jouable…';
       add(button('Défausser ma main', () => act(acts[0]), 'primary'));
@@ -739,6 +756,9 @@ function renderPrompt() {
       else if (rankOf(card) === '7') html = `${cardName(card)} : choisis le premier pion à avancer (le 7 se répartit).`;
       else html = `${cardName(card)} — ${powerText(card)} : clique sur un pion en surbrillance.`;
     }
+    // Après un joker, on peut toujours garder ses cartes pour plus tard (sauf au milieu d'un 7).
+    const pass = !g.seven && acts.find((a) => a.type === 'pass');
+    if (pass) add(button('Rejouer plus tard', () => act(pass), acts.length === 1 ? 'primary' : ''));
   }
   text.innerHTML = html;
   $('#prompt').classList.toggle('mine', mine);

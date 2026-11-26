@@ -14,7 +14,7 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Le même proto
 | `sit` | `seat` (0 à 3) | Prend une place libre (dans le salon) ou la place d'un bot (en cours de partie). |
 | `add_bot` / `clear_seat` | `seat` | Hôte, dans le salon : ajoute un bot (niveau moyen) ou libère une place. |
 | `bot_level` | `seat`, `level: 'facile'\|'moyen'\|'fort'` | Hôte, dans le salon : niveau du bot de cette place. |
-| `options` | `options: {blockedHand: 'one'\|'all', sevenEatsTeam: bool, dealMode: 'classic'\|'five'}` | Hôte, dans le salon. `blockedHand: 'all'` : un joueur bloqué défausse toute sa main seulement s'il ne peut plus jouer de la donne (aucun pion sur la piste), sinon une carte. `dealMode: 'five'` (défaut) : toujours 5 cartes (donnes 5, 5 puis 3) ; `'classic'` : 5, 4, 4. |
+| `options` | `options: {blockedHand: 'one'\|'all', sevenEatsTeam: bool, dealMode: 'classic'\|'five', jokers: bool}` | Hôte, dans le salon. `blockedHand: 'all'` : un joueur bloqué défausse toute sa main seulement s'il ne peut plus jouer de la donne (aucun pion sur la piste), sinon une carte. `dealMode: 'five'` (défaut) : toujours 5 cartes (donnes 5, 5 puis 3) ; `'classic'` : 5, 4, 4. `jokers: true` : 2 jokers en plus dans le paquet (non par défaut). |
 | `start` | — | Hôte : lance la partie (les places vides deviennent des bots). Sert aussi pour la revanche. |
 | `to_lobby` | — | Hôte, partie terminée : retour au salon. |
 | `exchange` | `card` | Phase d'échange : carte donnée au partenaire. |
@@ -39,7 +39,7 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Le même proto
 ```jsonc
 {
   "code": "K7QX2", "status": "lobby" | "playing" | "finished",
-  "options": { "blockedHand": "one", "sevenEatsTeam": true, "dealMode": "five" },
+  "options": { "blockedHand": "one", "sevenEatsTeam": true, "dealMode": "five", "jokers": false },
   "youAreHost": true, "yourSeat": 0,
   "seats": [ { "kind": "human" | "bot" | "empty", "name": "Ginette", "connected": true,
                "isYou": true, "isHost": true, "autopilot": false,
@@ -60,20 +60,23 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Le même proto
   "controlled": [0, 1, 2, 3],        // couleur jouée par chaque place (partenaire quand tout est rentré)
   "handCounts": [4, 4, 3, 4], "exchanged": [true, false, true, true],
   "seven": { "card": "7H", "remaining": 4, "used": [[2, 1]] } | null,
+  "replay": false,                   // après un joker : le joueur peut rejouer tout de suite ou passer
   "lastPlay": { "seat": 2, "card": "7H" } | null,
+  "deckCount": 14, "deckSize": 52,   // cartes restant dans le paquet / paquet complet (54 avec les jokers)
   "winner": 0 | 1 | null,            // équipe 0 = places 0 et 2, équipe 1 = places 1 et 3
   "events": [ ... ],                 // ce qui vient de se passer (pour animer)
   "log": [ { "seat": 2, "text": "Ginette joue le 7 : avance de 3 et mange Marcel (reste 4)." } ]
 }
 ```
 
-Événements : `move {pawn, from, path}` · `capture {pawn, from}` · `swap {a, b, aFrom, bFrom}` · `reset` (7 annulé) · `discard {seat, count}` · `deal` · `exchange` · `win {team}`.
+Événements : `move {pawn, from, path}` · `capture {pawn, from}` · `swap {a, b, aFrom, bFrom}` · `reset` (7 annulé) · `discard {seat, count}` · `draw {seat, count}` (carte piochée après un joker) · `pass {seat}` (« Rejouer plus tard ») · `deal` · `exchange` · `win {team}`.
 
 ### `me` (privé)
 
 ```jsonc
 {
   "seat": 0, "hand": ["AS", "7H", "QD"], "exchangeCard": null, "received": "KC",
+  "drawn": null,                     // carte piochée avec un joker pendant cette donne
   "actions": [
     { "key": "enter|AS", "type": "enter", "card": "AS", "pawn": [0, 0], "to": 0, "path": [0], "captures": [], "label": "Sortir un pion" },
     { "key": "move|QD|0.1", "type": "move", "card": "QD", "pawn": [0, 1], "steps": 12, "to": 17, "path": [...], "captures": [[1, 2]], "label": "Avancer de 12 · mange 1 pion" },
@@ -81,14 +84,17 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Le même proto
     { "key": "seven|7H|0.1|3", "type": "seven", "card": "7H", "pawn": [0, 1], "steps": 3, "to": 8, "path": [...], "captures": [], "label": "3 pas" },
     { "key": "seven_cancel", "type": "seven_cancel" },
     { "key": "discard|9C", "type": "discard", "card": "9C" },
-    { "key": "discard_all", "type": "discard_all" }
+    { "key": "discard_all", "type": "discard_all" },
+    { "key": "pass", "type": "pass", "label": "Rejouer plus tard" }
   ]
 }
 ```
 
 Le 7 se joue **étape par étape** : chaque clé `seven|…` déplace un pion. Le serveur ne propose que les étapes qui permettent de finir les 7 pas. Tant qu'il reste des pas, `game.seven` est renseigné et c'est toujours au même joueur.
 
-Les cartes sont notées `rang + couleur` : rangs `A 2 … 10 J Q K`, couleurs `S` (pique), `H` (cœur), `D` (carreau), `C` (trèfle).
+Un **joker** (`enter|JKR`, `move|JKB|0.1`…) ne termine pas le tour : le joueur pioche une carte (`draw`), `game.replay` passe à `true` et c'est encore à lui. Ses coups sont alors ceux de toutes ses cartes jouables, plus `pass` (« Rejouer plus tard ») qui finit le tour en gardant les cartes. Pas de défausse dans ce cas. Un joueur qui a encore des cartes quand les autres n'en ont plus continue à jouer seul.
+
+Les cartes sont notées `rang + couleur` : rangs `A 2 … 10 J Q K`, couleurs `S` (pique), `H` (cœur), `D` (carreau), `C` (trèfle). Les jokers (option `jokers`) sont `JKR` (rouge) et `JKB` (noir), de rang `JK`.
 
 ## HTTP
 

@@ -18,7 +18,7 @@ const CardView = preload("res://scripts/card_view.gd")
 const CONFIG_PATH := "user://tock.cfg"
 const DEFAULT_SERVER := "ws://localhost:3000/ws"
 const IMAGE_EXT := ["png", "jpg", "jpeg", "webp", "svg"]
-const ALIASES := {"ROI": "K", "DAME": "Q", "VALET": "J", "AS": "A", "DOS": "BACK"}
+const ALIASES := {"ROI": "K", "DAME": "Q", "VALET": "J", "AS": "A", "DOS": "BACK", "JOKER": "JK"}
 const BOT_LEVELS := ["facile", "moyen", "fort"]
 
 # --- connexion et état reçu du serveur
@@ -89,6 +89,7 @@ var lobby_options: VBoxContainer
 var opt_eats: CheckBox
 var opt_blocked: OptionButton
 var opt_deal: OptionButton
+var opt_jokers: CheckBox
 var opt_note: Label
 var lobby_hint: Label
 var invite_web: LineEdit
@@ -579,6 +580,11 @@ func _build_lobby() -> Control:
 	opt_deal = _option_row("Cartes par donne :", ["toujours 5 (5, 5, 3)", "5, 4, 4 (classique)"])
 	opt_deal.tooltip_text = "Toujours 5 : 5 cartes à chaque donne ; la dernière donne du paquet n'en a que 3."
 	opt_deal.item_selected.connect(func(idx): Net.send_msg({"t": "options", "options": {"dealMode": "classic" if idx == 1 else "five"}}))
+	opt_jokers = CheckBox.new()
+	opt_jokers.text = "Jouer avec 2 jokers"
+	opt_jokers.tooltip_text = "Joker : sortir un pion ou avancer de 18, puis piocher une carte\net rejouer tout de suite ou plus tard."
+	opt_jokers.toggled.connect(func(on): Net.send_msg({"t": "options", "options": {"jokers": on}}))
+	lobby_options.add_child(opt_jokers)
 	opt_note = _label("Seul l'hôte peut changer ces règles.", 13, D.MUTED)
 	lobby_options.add_child(opt_note)
 	var cp := PanelContainer.new()
@@ -1004,7 +1010,7 @@ func _after_state(prev: Dictionary) -> void:
 	var deal := _int(game.get("dealNo"))
 	if game.get("phase") == "exchange" and (prev.is_empty() or _int(prev.get("dealNo")) != deal):
 		var n := _int(game.get("cardsThisDeal"))
-		var fresh_deck: bool = _int(game.get("deckCount")) + D.SEATS * n == 52
+		var fresh_deck: bool = _int(game.get("deckCount")) + D.SEATS * n == int(game.get("deckSize", 52))
 		var title := "Première donne" if deal == 1 else ("Paquet rebattu" if fresh_deck else "Nouvelle donne")
 		var first := _starter()
 		board.show_banner(title, "%d cartes · %s" % [n, "tu commences" if first == seat else "%s commence" % _seat_name(first)])
@@ -1018,6 +1024,12 @@ func _after_state(prev: Dictionary) -> void:
 		DisplayServer.window_request_attention()
 	elif got != "":
 		board.show_banner("Carte reçue", got)
+	# Joker joué : la carte piochée, et le choix de rejouer tout de suite ou plus tard.
+	if my_turn_now and game.get("replay", false):
+		for ev in game.get("events", []):
+			if ev.get("type") == "draw" and _int(ev.get("seat")) == seat:
+				var drawn_name := D.card_name(str(me["drawn"])) if me.get("drawn") != null else "paquet vide"
+				board.show_banner("Joker : tu pioches", "%s · rejoue tout de suite ou plus tard" % drawn_name)
 
 
 # ============================================================================ utilitaires
@@ -1489,7 +1501,8 @@ func _render_lobby() -> void:
 	opt_eats.set_pressed_no_signal(eats)
 	opt_blocked.select(1 if blocked == "all" else 0)
 	opt_deal.select(1 if classic else 0)
-	for c in [opt_eats, opt_blocked, opt_deal]:
+	opt_jokers.set_pressed_no_signal(bool(o.get("jokers", false)))
+	for c in [opt_eats, opt_blocked, opt_deal, opt_jokers]:
 		c.disabled = not host
 	opt_note.visible = not host
 
@@ -1704,6 +1717,7 @@ func _render_hand() -> void:
 		cv.given = me.get("exchangeCard") == card
 		cv.selected = cv.selected or sel_card == card
 		cv.received = me.get("received") == card and game.get("phase") == "play"
+		cv.drawn = me.get("drawn") == card
 		cv.pressed.connect(_on_card_clicked)
 		cv.hovered.connect(_on_card_hover)
 		hand_box.add_child(cv)
@@ -1754,6 +1768,15 @@ func _render_prompt() -> void:
 				if a.get("type") == "seven_cancel":
 					var cancel_a: Dictionary = a
 					prompt_actions.add_child(_button("Annuler le 7", func(): _act(cancel_a)))
+		elif game.get("replay", false) and sel_card == "":
+			# Après un joker : rejouer tout de suite, ou garder ses cartes pour plus tard.
+			var drew := ""
+			if me.get("drawn") != null:
+				drew = " Tu as pioché : [b]%s[/b]." % D.card_name(str(me["drawn"]))
+			if acts.any(func(x): return x.get("type") != "pass"):
+				html = "[color=#ffdf8a]Joker ![/color]%s Rejoue tout de suite en choisissant une carte, ou garde tes cartes pour plus tard." % drew
+			else:
+				html = "[color=#ffdf8a]Joker ![/color]%s Aucune carte n'est jouable pour l'instant : garde-les pour plus tard." % drew
 		elif not acts.is_empty() and acts[0].get("type") == "discard_all":
 			html = "[color=#ffdf8a]Aucune carte jouable…[/color]"
 			var all_a: Dictionary = acts[0]
@@ -1788,6 +1811,12 @@ func _render_prompt() -> void:
 			else:
 				html = "[color=#ffdf8a]%s — %s : clique sur un pion qui brille.[/color]" % [D.card_name(sel_card), D.power_text(sel_card)]
 			html += " [color=#a4bdb0](reclique la carte pour changer)[/color]"
+		# Après un joker, on peut toujours garder ses cartes pour plus tard (sauf au milieu d'un 7).
+		if sv == null:
+			for a in acts:
+				if a.get("type") == "pass":
+					var pass_a: Dictionary = a
+					prompt_actions.add_child(_button("Rejouer plus tard", func(): _act(pass_a), acts.size() == 1))
 	prompt_label.text = html
 
 
@@ -2051,6 +2080,7 @@ func _tour_lobby() -> void:
 	Net.send_msg({"t": "add_bot", "seat": 2})
 	Net.send_msg({"t": "bot_level", "seat": 1, "level": "facile"})
 	Net.send_msg({"t": "bot_level", "seat": 2, "level": "fort"})
+	Net.send_msg({"t": "options", "options": {"jokers": true}})
 	await get_tree().create_timer(0.5).timeout
 	await _tour_shot("2-salon")
 	if want_tunnel:
@@ -2154,6 +2184,55 @@ func _tour_routes() -> void:
 			await _tour_mouse_at(board.pos_xy(seat, 0, int(a["to"])), false)
 	print("[autotest] survol de la case d'arrivée : %s" % hover_target)
 	await _tour_shot("19-survol-arrivee")
+	await _tour_joker()
+
+
+## Visite : la variante avec jokers. Juste après un joker (ici : un pion sorti), la carte piochée est
+## marquée « piochée », un bandeau l'annonce, et on peut rejouer tout de suite ou plus tard.
+func _tour_joker() -> void:
+	var E = load("res://scripts/host/engine.gd")
+	var seat := maxi(_seat(), 0)
+	var st := 18 * seat
+	var pawns := []
+	var fr := []
+	for s in D.SEATS:
+		pawns.append([D.BASE, D.BASE, D.BASE, D.BASE])
+		fr.append([false, false, false, false])
+	pawns[seat] = [(st + 68) % D.TRACK, st, D.HOME + 3, D.BASE]
+	fr[seat][1] = true
+	pawns[(seat + 1) % D.SEATS] = [(st + 30) % D.TRACK, (st + 44) % D.TRACK, D.BASE, D.BASE]
+	pawns[(seat + 2) % D.SEATS] = [(st + 52) % D.TRACK, D.BASE, D.BASE, D.BASE]
+	var hand := ["5S", "9C", "JKB"]
+	var hands := [[], [], [], []]
+	hands[seat] = hand
+	var state := {"phase": "play", "turn": seat, "seven": null, "replay": true, "hands": hands, "board": {"pawns": pawns, "fresh": fr}, "options": E.normalize_options({"jokers": true})}
+	game["phase"] = "play"
+	game["turn"] = seat
+	game["seven"] = null
+	game["replay"] = true
+	game["pawns"] = pawns
+	game["fresh"] = fr
+	game["lastPlay"] = {"seat": seat, "card": "JKR"}
+	game["events"] = [{"type": "draw", "seat": seat, "count": 1}]
+	me["hand"] = hand
+	me["drawn"] = "9C"
+	me["received"] = null
+	me["actions"] = E.legal_actions(state, seat)
+	busy = false
+	sent_act_version = -2
+	sel_card = ""
+	sel_pawn = ""
+	hover_pawn = ""
+	hover_target = ""
+	board.set_pawns(pawns, fr)
+	_render_game()
+	_after_state(game)
+	var ks := []
+	for a in me["actions"]:
+		ks.append(str(a["key"]))
+	print("[autotest] après un joker : %s" % ", ".join(PackedStringArray(ks)))
+	await get_tree().create_timer(0.7).timeout
+	await _tour_shot("20-joker-rejouer")
 
 
 ## Visite : amène la vraie souris sur un point du plateau (et clique), comme un joueur.

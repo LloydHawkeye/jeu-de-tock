@@ -125,8 +125,9 @@ export async function playFullOnlineGame(t, base) {
   // Seul l'hôte lance la partie ; les places vides sont prises par des bots.
   bob.send({ t: 'start' });
   await bob.waitFor((m) => m.t === 'error');
-  alice.send({ t: 'options', options: { blockedHand: 'all' } });
-  await alice.waitFor((m) => m.t === 'state' && m.room.options.blockedHand === 'all');
+  // Règles de la table : défausse de toute la main, et la variante avec 2 jokers (pioche, rejouer ou passer).
+  alice.send({ t: 'options', options: { blockedHand: 'all', jokers: true } });
+  await alice.waitFor((m) => m.t === 'state' && m.room.options.blockedHand === 'all' && m.room.options.jokers === true);
   alice.autoplay = bob.autoplay = true;
   alice.send({ t: 'start' });
   const started = await alice.waitFor((m) => m.t === 'state' && m.room.status === 'playing');
@@ -135,6 +136,7 @@ export async function playFullOnlineGame(t, base) {
     ['human', 'human', 'bot', 'bot'],
   );
   assert.equal(started.me.hand.length, 5);
+  assert.equal(started.game.deckSize, 54);
 
   // Bob se déconnecte puis revient avec le même identifiant : il retrouve sa place.
   await bob.waitFor((m) => m.t === 'state' && m.game.dealNo >= 2, 20000);

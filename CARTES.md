@@ -20,6 +20,7 @@ A.png  2.png  3.png  4.png  5.png  6.png  7.png  8.png  9.png  10.png  J.png  Q.
 ```
 
 - Les noms français sont aussi acceptés : `AS.png`, `VALET.png`, `DAME.png`, `ROI.png`.
+- Variante avec jokers : `JK.png` (ou `JOKER.png`) pour les deux jokers, ou une image par joker : `JKR.png` (rouge) et `JKB.png` (noir).
 - **Facultatif** : une image pour une carte précise, en ajoutant la couleur : `S` = pique, `H` = cœur, `D` = carreau, `C` = trèfle. Exemple : `7H.png` (7 de cœur) est utilisé avant `7.png`.
 - Formats acceptés : **PNG**, JPG, WebP (ou SVG).
 
@@ -47,5 +48,6 @@ A.png  2.png  3.png  4.png  5.png  6.png  7.png  8.png  9.png  10.png  J.png  Q.
 | `J.png` | Valet | **Échanger** un de tes pions avec un autre pion | ⇄ · ÉCHANGE |
 | `Q.png` | Dame | Avancer de 12 | +12 |
 | `K.png` | Roi | **Sortir un pion** ou avancer de 13 | +13 · SORTIR |
+| `JK.png` | Joker (option) | **Sortir un pion** ou avancer de 18, puis **piocher une carte et rejouer** (tout de suite ou plus tard) | +18 · PIOCHE + REJOUE |
 
 > Le **Roi ne mange pas** sur son passage dans cette variante : c'est le **7** qui mange tout. Mieux vaut que ce soit clair sur les deux cartes.

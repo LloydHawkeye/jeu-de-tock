@@ -81,7 +81,7 @@ static func card_cost(b: Dictionary, seat: int, rank: String) -> float:
 		if p == E.BASE:
 			in_base += 1
 	match rank:
-		"A", "K":
+		"A", "K", "JK":
 			return 7.0 if in_base > 0 else 1.5
 		"7":
 			return 4.0
@@ -93,14 +93,16 @@ static func card_cost(b: Dictionary, seat: int, rank: String) -> float:
 
 
 const SEVEN_KEEP := 6.0
+## Un joker vaut plus que son meilleur coup immédiat : il fait aussi piocher une carte et rejouer.
+const JOKER_KEEP := 8.0
 
 
 static func is_entry_card(c: String) -> bool:
 	var r := E.card_rank(c)
-	return r == "A" or r == "K"
+	return r == "A" or r == "K" or r == E.JOKER
 
 
-## Le joueur a-t-il un pion sur la piste (sinon seuls un As ou un Roi lui permettent de jouer) ?
+## Le joueur a-t-il un pion sur la piste (sinon seuls un As, un Roi ou un joker lui permettent de jouer) ?
 static func has_pawn_on_track(b: Dictionary, seat: int) -> bool:
 	for p in b["pawns"][E.controlled_seat(b, seat)]:
 		if E.is_track(p):
@@ -133,8 +135,8 @@ static func card_gain(board: Dictionary, options: Dictionary, seat: int, card: S
 
 
 ## Carte donnée au partenaire pendant l'échange : celle qui l'aide le plus en nous coûtant le moins.
-## Un partenaire coincé (aucun pion sur la piste) ne peut jouer qu'avec un As ou un Roi : il en reçoit un
-## dès qu'on en a, même le seul (on garde le Roi si on a aussi un As, il avance de 13).
+## Un partenaire coincé (aucun pion sur la piste) ne peut jouer qu'avec un As, un Roi ou un joker : il en
+## reçoit un dès qu'on en a, même le seul (plutôt l'As, puis le Roi : le joker, qui fait rejouer, se garde).
 static func bot_exchange(state: Dictionary, seat: int, level := "fort", rnd: Callable = Callable()) -> String:
 	var cfg := level_of(level)
 	var b: Dictionary = state["board"]
@@ -150,9 +152,10 @@ static func bot_exchange(state: Dictionary, seat: int, level := "fort", rnd: Cal
 		if is_entry_card(c):
 			entries.append(c)
 	if partner_stuck and not entries.is_empty():
-		for c in entries:
-			if E.card_rank(c) == "A":
-				return c
+		for wanted in ["A", "K"]:
+			for c in entries:
+				if E.card_rank(c) == wanted:
+					return c
 		return entries[0]
 	# Partenaire coincé sans qu'on puisse le sortir : aucune carte ne lui sert pour l'instant (un 7 ou une
 	# capture devant sa case départ ne lui servent à rien sans pion sorti). Seul un 4 prépare vraiment la
@@ -173,8 +176,14 @@ static func bot_exchange(state: Dictionary, seat: int, level := "fort", rnd: Cal
 		var rank := E.card_rank(c)
 		var for_partner = null if partner_stuck and rank != "4" else card_gain(partner_board, opts, partner, c)
 		var for_me = card_gain(b, opts, seat, c)
-		# Le 7 vaut plus que son meilleur coup immédiat (il se répartit) : on ne le donne que s'il sert vraiment.
-		var keep := SEVEN_KEEP if rank == "7" and for_me != null else 0.0
+		# Le 7 vaut plus que son meilleur coup immédiat (il se répartit), le joker aussi (il fait rejouer) :
+		# on ne les donne que s'ils servent vraiment.
+		var keep := 0.0
+		if for_me != null:
+			if rank == "7":
+				keep = SEVEN_KEEP
+			elif rank == E.JOKER:
+				keep = JOKER_KEEP
 		var score := partner_weight * (float(for_partner) if for_partner != null else -3.0) - 0.9 * ((float(for_me) if for_me != null else -3.0) + keep)
 		# Coincés nous-mêmes avec une seule carte de sortie : on la garde.
 		if me_stuck and is_entry_card(c) and entries.size() == 1:
@@ -258,6 +267,10 @@ static func bot_plan(state: Dictionary, seat: int, level := "fort", rnd: Callabl
 				continue
 			score = float(plan2["score"]) - card_cost(b, seat, "7")
 			keys = plan2["keys"]
+		elif a["type"] == "pass":
+			# Après un joker : garder ses cartes pour plus tard, si aucun coup ne vaut ce qu'il coûte.
+			score = evaluate(b, seat)
+			keys = [a["key"]]
 		else:
 			var nb := E.clone_board(b)
 			E.apply_action_to_board(nb, a)

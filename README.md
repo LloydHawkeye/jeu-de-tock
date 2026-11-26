@@ -57,7 +57,8 @@ Partage ensuite `https://ton-app.onrender.com`. Dans Godot, colle `wss://ton-app
 - **Règles de la table** (choisies par l'hôte dans le salon) :
   - le 7 mange aussi les pions de son équipe (oui par défaut) ;
   - un joueur bloqué défausse une carte (défaut), ou toute sa main s'il n'a aucun pion en jeu (il ne pourrait plus jouer de la donne) ;
-  - cartes par donne : **toujours 5** par défaut (5, 5 puis 3 avec les cartes restantes du paquet), ou 5, 4, 4 (classique).
+  - cartes par donne : **toujours 5** par défaut (5, 5 puis 3 avec les cartes restantes du paquet), ou 5, 4, 4 (classique) ;
+  - **jouer avec 2 jokers** (non par défaut). Un joker sort un pion ou avance de 18, puis le joueur pioche une carte et peut rejouer tout de suite, ou plus tard (bouton « Rejouer plus tard »).
 - **Déconnexion** : on garde sa place. Après 20 secondes, un pilote automatique joue à sa place jusqu'à son retour. Côté web, un simple rafraîchissement ramène dans la partie, et le bouton « Reprendre la partie » sert si l'onglet a été fermé.
 - En cours de partie, un spectateur peut **prendre la place d'un bot**.
 - Il y a une discussion (chat) dans le salon et pendant la partie.

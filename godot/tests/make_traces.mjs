@@ -48,6 +48,8 @@ export function digest(st) {
     st.exchange.map((e) => e ?? '-').join(' '),
     st.received.map((e) => e ?? '-').join(' '),
     st.seven ? `${st.seven.card}:${st.seven.remaining}:${st.seven.used.map((u) => u.join('.')).join(',')}` : '-',
+    st.replay ? 'rejoue' : '-',
+    st.drawn.map((e) => e ?? '-').join(' '),
     st.lastPlay ? `${st.lastPlay.seat}:${st.lastPlay.card}` : '-',
     st.winner ?? '-',
     st.events.map((e) => e.type).join(','),
@@ -89,6 +91,7 @@ for (let g = 0; g < GAMES; g++) {
     blockedHand: g & 2 ? 'all' : 'one',
     sevenEatsTeam: !(g & 4),
     dealMode: g & 8 ? 'five' : 'classic',
+    jokers: g % 3 === 2, // une partie sur trois avec les 2 jokers (pioche, rejouer tout de suite ou plus tard)
   };
   const seed = 1000 + g * 7919;
   const dealer = g % 4;

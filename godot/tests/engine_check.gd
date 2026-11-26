@@ -151,6 +151,9 @@ static func digest(st: Dictionary) -> String:
 		for u in st["seven"]["used"]:
 			used.append(_ref(u))
 		seven = "%s:%d:%s" % [st["seven"]["card"], int(st["seven"]["remaining"]), _join(used, ",")]
+	var drawn := []
+	for e in st["drawn"]:
+		drawn.append(e if e != null else "-")
 	var lp := "-"
 	if st["lastPlay"] != null:
 		lp = "%d:%s" % [int(st["lastPlay"]["seat"]), st["lastPlay"]["card"]]
@@ -174,6 +177,8 @@ static func digest(st: Dictionary) -> String:
 		_join(ex, " "),
 		_join(rec, " "),
 		seven,
+		"rejoue" if st["replay"] else "-",
+		_join(drawn, " "),
 		lp,
 		str(st["winner"]) if st["winner"] != null else "-",
 		_join(evs, ","),

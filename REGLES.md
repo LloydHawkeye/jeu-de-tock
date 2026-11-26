@@ -1,12 +1,12 @@
 # Règles du Tock — variante « le 7 mange tout »
 
-Ces règles sont celles appliquées par le serveur (`server/src/engine.js`). Les règles du Tock varient d'une famille et d'un fabricant à l'autre. Les choix faits ici sont signalés par 🔧, et deux d'entre eux sont réglables par l'hôte de la partie.
+Ces règles sont celles appliquées par le serveur (`server/src/engine.js`). Les règles du Tock varient d'une famille et d'un fabricant à l'autre. Les choix faits ici sont signalés par 🔧, et plusieurs sont réglables par l'hôte de la partie.
 
 ## Matériel et équipes
 
 - **4 joueurs en 2 équipes**, partenaires face à face : **Rouge & Jaune** contre **Bleu & Vert**.
 - Chaque joueur a **4 pions**, qui partent de son **enclos** (la rangée de trous le long du bord, avec la flèche).
-- **Jeu de 52 cartes** sans jokers.
+- **Jeu de 52 cartes** sans jokers. 🔧 Option de la table : **2 jokers** en plus (voir « Les jokers » plus bas).
 - Le plateau a la forme d'une étoile : **72 cases** sur la piste, numérotées de 1 à 18 pour chaque joueur.
   - **Case 18** (colorée) : la **case départ** du joueur.
   - **Case 16** (la pointe, dans le coin) : le **pieu**, d'où part la **maison** de 4 trous, en diagonale vers le centre.
@@ -54,6 +54,14 @@ Ces règles sont celles appliquées par le serveur (`server/src/engine.js`). Les
 ### Le Roi (différence avec la règle officielle)
 
 Le Roi sort un pion ou avance de 13 comme un déplacement normal. Il saute les autres pions et **ne mange que sur sa case d'arrivée**.
+
+### Les jokers (option de la table) 🔧
+
+- Le paquet compte **54 cartes** : les 52 habituelles et 2 jokers. Les donnes distribuent toujours 52 cartes par paquet (5, 5, 3 ou 5, 4, 4). Les 2 cartes qui restent dans le paquet servent aux pioches des jokers, donc un joker a toujours une carte à piocher.
+- Un joker permet de **sortir un pion** ou d'**avancer de 18 cases**, comme un déplacement normal : il saute les pions, mange sur sa case d'arrivée, peut entrer dans la maison au compte exact.
+- Dans les deux cas, le joueur **pioche ensuite une carte** du paquet en cours. Il peut alors **rejouer tout de suite**, avec n'importe quelle carte de sa main, ou **garder ses cartes pour plus tard** (bouton « Rejouer plus tard »). Rejouer n'est jamais obligatoire, et on ne défausse rien à ce moment-là.
+- Un joueur qui garde sa carte en a une de plus que les autres. En fin de donne, quand les autres n'ont plus de cartes, il continue à jouer seul jusqu'à avoir tout joué.
+- Un joker se donne au partenaire comme n'importe quelle carte. Défaussé faute de coup possible, il ne fait pas piocher.
 
 ## Déplacements
 
