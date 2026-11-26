@@ -64,9 +64,9 @@ Partage ensuite `https://ton-app.onrender.com`. Dans Godot, colle `wss://ton-app
 
 Le premier joueur tourne à chaque donne : un bandeau sur le plateau l'annonce (« Paquet rebattu · 5 cartes · Gaston commence »), et pendant l'échange il est marqué « commence » sous son nom et dans la liste des joueurs.
 
-Avec un 7 ou un Valet, après avoir choisi le pion, on clique directement sur la case d'arrivée (le chiffre indique le nombre de pas) ou sur le pion à échanger ; un trait montre chaque chemin possible, par exemple quand le pion contourne une maison pleine et repart sur la piste.
+Avec un 7 ou un Valet, après avoir choisi le pion, on clique directement sur la case d'arrivée ou sur le pion à échanger. Un trait montre chaque chemin possible, par exemple quand le pion contourne une maison pleine et repart sur la piste. Chaque case traversée porte son nombre de pas, et chaque case d'arrivée aussi, dans son cercle.
 
-Pendant son tour, on clique une carte puis un pion : les pions jouables avec la carte choisie brillent (halo doré qui pulse) et les autres s'estompent. Survoler une carte montre déjà les pions qu'elle peut déplacer. Pour sortir un pion, on peut aussi cliquer directement sur sa case départ. Recliquer sur la carte (ou Échap dans Godot) annule le choix.
+Pendant son tour, on clique une carte puis un pion : les pions jouables avec la carte choisie brillent (halo doré qui pulse) et les autres s'estompent. Survoler une carte montre déjà les pions qu'elle peut déplacer. Survoler un pion qui brille montre son trajet numéroté jusqu'à sa case d'arrivée (ou ses trajets, s'il peut entrer dans sa maison ou passer devant). Un clic sur un pion qui n'a qu'un coup possible le joue. Si on regarde déjà les trajets d'un pion, cliquer sur un autre pion montre les siens sans rien jouer : on joue en cliquant sa case d'arrivée. Pour sortir un pion, on peut aussi cliquer directement sur sa case départ. Recliquer sur la carte (ou Échap dans Godot) annule le choix.
 
 ## Cartes
 

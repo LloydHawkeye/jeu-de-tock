@@ -292,11 +292,10 @@ input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(243, 196, 79
 .target.ghost .t-ring { fill: rgba(255, 255, 255, 0.1); stroke: rgba(255, 255, 255, 0.8); }
 .target:hover .t-ring { fill: rgba(243, 196, 79, 0.55); stroke: var(--gold-2); }
 .target text { font-weight: 900; font-size: 22px; fill: #fff; paint-order: stroke; stroke: rgba(0, 0, 0, 0.7); stroke-width: 4px; pointer-events: none; }
-.path-dot { fill: rgba(255, 255, 255, 0.75); pointer-events: none; }
 .route { stroke: rgba(255, 242, 184, 0.6); stroke-width: 4; stroke-linecap: round; }
+.route.hot { stroke: rgba(255, 214, 92, 0.95); stroke-width: 6; }
 .route-step circle { fill: rgba(46, 28, 10, 0.82); stroke: rgba(255, 242, 184, 0.7); stroke-width: 1.5; }
 .route-step text { fill: #fff3c7; font-size: 17px; font-weight: 700; }
-.path-dot.eat { fill: #ff5a5a; }
 .base-pad { transition: stroke 0.2s; }
 .base-pad.active { stroke: var(--gold-2); stroke-opacity: 1; stroke-width: 5; fill-opacity: 0.32; animation: glow 1.5s ease-in-out infinite; }
 .board-num { font-family: Georgia, "Times New Roman", serif; font-size: 19px; font-weight: 700; fill: #3b230d; fill-opacity: 0.72; pointer-events: none; }

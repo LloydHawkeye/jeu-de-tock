@@ -164,9 +164,8 @@ export class Board {
     this.drawDefs();
     this.gStatic = el('g', {}, this.svg);
     this.gLabels = el('g', { 'pointer-events': 'none' }, this.svg);
-    this.gRoutes = el('g', { 'pointer-events': 'none' }, this.svg); // chemins du pion choisi, sous les pions
+    this.gRoutes = el('g', { 'pointer-events': 'none' }, this.svg); // trajets du pion choisi ou survolé, sous les pions
     this.gPawns = el('g', {}, this.svg);
-    this.gPath = el('g', { 'pointer-events': 'none' }, this.svg);
     this.gSteps = el('g', { 'pointer-events': 'none' }, this.svg); // nombres de pas sur les cases traversées
     this.gMarks = el('g', {}, this.svg);
     this.gFx = el('g', { 'pointer-events': 'none' }, this.svg);
@@ -467,7 +466,7 @@ export class Board {
   // ------------------------------------------------------------ surbrillances
   /**
    * m = { movable:Set<"s.i">, selected:"s.i", swapTargets:Set, captures:Set,
-   *       targets:[{key, owner, idx, pos, label, ghost}], path:{owner, idx, path:[pos]} }
+   *       targets:[{key, owner, idx, pos, label, ghost}], paths:[{owner, idx, path:[pos], hot}] }
    */
   setMarks(m = {}) {
     // Tant qu'une carte est choisie, les pions qui ne peuvent pas bouger s'estompent.
@@ -482,14 +481,16 @@ export class Board {
         cl.toggle('swap-target', !!m.swapTargets?.has(r));
         cl.toggle('capture', !!m.captures?.has(r));
       }
-    // Chemins possibles du pion choisi : un trait relie le pion à chaque case d'arrivée en suivant les cases
-    // traversées (par exemple un 7 qui passe à côté d'une maison pleine et repart sur la piste).
+    // Trajets du pion choisi ou survolé : un trait relie le pion à chaque case d'arrivée en suivant les cases
+    // traversées (par exemple un 7 qui passe à côté d'une maison pleine et repart sur la piste). Sur chaque case
+    // traversée, un petit chiffre donne le nombre de pas ; les cases d'arrivée ont le leur dans leur cercle.
+    // Le trajet de la case d'arrivée survolée ressort en doré (tracé en premier, il garde sa couleur).
     this.gRoutes.textContent = '';
     this.gSteps.textContent = '';
+    const routes = [...(m.paths ?? [])].sort((a, b) => Number(!!b.hot) - Number(!!a.hot));
+    const arrivals = new Set(routes.filter((r) => r.path.length).map((r) => r.path[r.path.length - 1]));
     const seen = new Set();
-    // Sur les cases seulement traversées, un petit chiffre donne le nombre de pas ; les cases d'arrivée ont déjà le leur.
-    const arrivals = new Set((m.targets ?? []).filter((t) => !t.ghost).map((t) => t.pos));
-    for (const { owner, idx, path } of m.paths ?? []) {
+    for (const { owner, idx, path, hot } of routes) {
       let prevKey = 'pion';
       let prev = this.posXY(owner, idx, this.pawns[owner][idx]);
       path.forEach((p, n) => {
@@ -497,7 +498,7 @@ export class Board {
         const seg = `${prevKey}>${p}`;
         if (!seen.has(seg)) {
           seen.add(seg);
-          el('line', { x1: prev[0], y1: prev[1], x2: q[0], y2: q[1], class: 'route' }, this.gRoutes);
+          el('line', { x1: prev[0], y1: prev[1], x2: q[0], y2: q[1], class: hot ? 'route hot' : 'route' }, this.gRoutes);
         }
         if (n < path.length - 1 && !seen.has(p)) {
           seen.add(p);
@@ -511,14 +512,6 @@ export class Board {
         prevKey = String(p);
         prev = q;
       });
-    }
-    this.gPath.textContent = '';
-    if (m.path) {
-      const { owner, idx, path } = m.path;
-      for (const p of path.slice(0, -1)) {
-        const [x, y] = this.posXY(owner, idx, p);
-        el('circle', { cx: x, cy: y, r: 5, class: 'path-dot' }, this.gPath);
-      }
     }
     // Les cibles ne sont reconstruites que si elles changent : recréer l'élément survolé
     // entre l'appui et le relâchement du bouton empêcherait le clic.

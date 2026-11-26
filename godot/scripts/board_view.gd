@@ -409,7 +409,11 @@ func _update_cursor() -> void:
 
 
 func _target_at(bp: Vector2) -> String:
-	for t in marks.get("targets", []):
+	# De la dernière à la première : comme au dessin, la cible ajoutée en dernier est au-dessus
+	# (la case d'arrivée du pion choisi passe devant la case départ, si elles se confondent).
+	var list: Array = marks.get("targets", [])
+	for n in range(list.size() - 1, -1, -1):
+		var t: Dictionary = list[n]
 		if t.get("ghost", false):
 			continue
 		if pos_xy(int(t["owner"]), int(t["idx"]), int(t["pos"])).distance_to(bp) <= 25.0:
@@ -602,20 +606,25 @@ func _draw() -> void:
 		if str(subs[s]) != "":
 			_text_outline(font, lp + Vector2(0, 38), str(subs[s]), 20, Color("#fff3d6"))
 
-	# Chemins possibles du pion choisi : un trait relie le pion à chaque case d'arrivée en suivant
-	# les cases traversées (par exemple un 7 qui passe à côté d'une maison pleine et repart sur la piste).
-	# Sur les cases seulement traversées, un petit chiffre donne le nombre de pas (dessiné plus bas,
-	# par-dessus les pions) ; les cases d'arrivée ont déjà le leur.
-	var seen := {}
+	# Trajets du pion choisi ou survolé : un trait relie le pion à chaque case d'arrivée en suivant les cases
+	# traversées (par exemple un 7 qui passe à côté d'une maison pleine et repart sur la piste). Sur chaque case
+	# traversée, un petit chiffre donne le nombre de pas (dessiné plus bas, par-dessus les pions) ; les cases
+	# d'arrivée ont le leur dans leur cercle. Le trajet de la case d'arrivée survolée ressort en doré.
+	var all_paths: Array = marks.get("paths", [])
+	var routes := all_paths.filter(func(pm): return pm.get("hot", false))
+	routes.append_array(all_paths.filter(func(pm): return not pm.get("hot", false)))
 	var arrivals := {}
-	for t in marks.get("targets", []):
-		if not t.get("ghost", false):
-			arrivals[int(t["pos"])] = true
+	for pm in routes:
+		var ps0: Array = pm["path"]
+		if not ps0.is_empty():
+			arrivals[int(ps0[-1])] = true
+	var seen := {}
 	var passing := []
-	for pm in marks.get("paths", []):
+	for pm in routes:
 		var o := int(pm["owner"])
 		var ix := int(pm["idx"])
 		var ps: Array = pm["path"]
+		var hot: bool = pm.get("hot", false)
 		var prev_key := "pion"
 		var prev: Vector2 = _disp[o][ix]
 		for n in ps.size():
@@ -623,20 +632,16 @@ func _draw() -> void:
 			var seg := "%s>%d" % [prev_key, int(ps[n])]
 			if not seen.has(seg):
 				seen[seg] = true
-				draw_line(prev, q, Color(1, 0.95, 0.72, 0.55), 4.0, true)
+				if hot:
+					draw_line(prev, q, Color(1, 0.84, 0.36, 0.95), 6.0, true)
+				else:
+					draw_line(prev, q, Color(1, 0.95, 0.72, 0.55), 4.0, true)
 			if n < ps.size() - 1 and not seen.has(int(ps[n])):
 				seen[int(ps[n])] = true
 				if not arrivals.has(int(ps[n])):
 					passing.append([q, n + 1])
 			prev_key = str(int(ps[n]))
 			prev = q
-
-	# Chemin prévisualisé
-	var path_m = marks.get("path")
-	if path_m is Dictionary:
-		var ps: Array = path_m["path"]
-		for n in range(0, ps.size() - 1):
-			draw_circle(pos_xy(int(path_m["owner"]), int(path_m["idx"]), int(ps[n])), 5.0, Color(1, 1, 1, 0.8), true, -1.0, true)
 
 	# Pions
 	var movable: Dictionary = marks.get("movable", {})

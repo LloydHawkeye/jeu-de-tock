@@ -312,21 +312,28 @@ function onPawnClick(s, i) {
     const sw = ch.find((a) => a.type === 'swap' && refStr(a.pawn) === ui.selectedPawn && refStr(a.with) === r);
     if (sw) return act(sw);
   }
-  if (S.game.pawns[s][i] === BASE) {
-    const en = ch.find((a) => a.type === 'enter' && a.pawn[0] === s);
-    if (en) return act(en);
-  }
-  const mine = ch.filter((a) => a.pawn && a.type !== 'enter' && refStr(a.pawn) === r);
-  if (!mine.length) {
+  const mine = pawnChoices(ch, r);
+  if (!mine.length || ui.selectedPawn === r) {
+    // Pion qui ne peut pas bouger, ou pion déjà choisi : on le relâche.
     if (ui.selectedPawn) {
       ui.selectedPawn = null;
       renderGame();
     }
     return;
   }
-  if (mine.length === 1 && mine[0].type !== 'swap') return act(mine[0]);
-  ui.selectedPawn = ui.selectedPawn === r ? null : r;
+  // Un seul coup possible : il est joué tout de suite. Mais si on regardait les trajets d'un autre pion,
+  // cliquer celui-ci montre d'abord les siens (on joue ensuite en cliquant sa case d'arrivée).
+  if (!ui.selectedPawn && mine.length === 1 && mine[0].type !== 'swap') return act(mine[0]);
+  ui.selectedPawn = r;
   renderGame();
+}
+
+/** Coups possibles d'un pion parmi `ch` (pour un pion de l'enclos : la sortie). */
+function pawnChoices(ch, r) {
+  if (!r) return [];
+  const [s, i] = r.split('.').map(Number);
+  if (S.game.pawns[s][i] === BASE) return ch.filter((a) => a.type === 'enter' && a.pawn[0] === s);
+  return ch.filter((a) => a.pawn && a.type !== 'enter' && refStr(a.pawn) === r);
 }
 
 function onCardClick(card) {
@@ -717,15 +724,15 @@ function renderPrompt() {
       const ch = choices();
       const card = ui.selectedCard;
       if (ui.selectedPawn) {
-        const sel = ch.filter((a) => a.pawn && refStr(a.pawn) === ui.selectedPawn);
+        const sel = pawnChoices(ch, ui.selectedPawn);
         if (sel[0]?.type === 'swap') {
           html = 'Valet : clique sur le pion à échanger.';
           sel.forEach((a) => add(button(`↔ ${SEAT_COLORS[a.with[0]].name}`, () => act(a))));
         } else {
-          html =
-            rankOf(card) === '7'
-              ? '7 : combien de pas pour ce pion ? (ou clique sur la case d’arrivée)'
-              : `${cardName(card)} : entrer dans la maison, ou passer devant et continuer sur la piste ?`;
+          if (sel[0]?.type === 'enter') html = `${cardName(card)} : clique sur ta case départ pour sortir un pion.`;
+          else if (rankOf(card) === '7') html = '7 : combien de pas pour ce pion ? (ou clique sur la case d’arrivée)';
+          else if (sel.length > 1) html = `${cardName(card)} : entrer dans la maison, ou passer devant et continuer sur la piste ?`;
+          else html = `${cardName(card)} : clique sur la case d’arrivée pour jouer ce pion (ou choisis-en un autre).`;
           sel.forEach((a) => add(button(a.label, () => act(a))));
         }
       } else if (rankOf(card) === 'J') html = `${cardName(card)} : choisis un de tes pions à échanger.`;
@@ -740,7 +747,7 @@ function renderPrompt() {
 function renderMarks() {
   if (ui.busy || !S.game) return board.setMarks({});
   const g = S.game;
-  const m = { movable: new Set(), hint: new Set(), selected: ui.selectedPawn, swapTargets: new Set(), captures: new Set(), targets: [], path: null, paths: [] };
+  const m = { movable: new Set(), hint: new Set(), selected: ui.selectedPawn, swapTargets: new Set(), captures: new Set(), targets: [], paths: [] };
   const ch = choices();
   const pawnsOf = (list, set) => {
     for (const a of list) {
@@ -754,37 +761,27 @@ function renderMarks() {
     if (a.type === 'enter') m.targets.push({ key: a.key, owner: a.pawn[0], idx: a.pawn[1], pos: a.to, label: '' });
   if (!ui.selectedCard && !g.seven && ui.hoverCard)
     pawnsOf(actions().filter((a) => a.card === ui.hoverCard && a.type !== 'discard'), m.hint);
-  if (ui.selectedPawn) {
-    for (const a of ch) {
-      if (!a.pawn || refStr(a.pawn) !== ui.selectedPawn) continue;
-      if (a.type === 'swap') m.swapTargets.add(refStr(a.with));
-      else if (a.type !== 'enter') {
-        m.targets.push({ key: a.key, owner: a.pawn[0], idx: a.pawn[1], pos: a.to, label: a.type === 'seven' ? String(a.steps) : '' });
-        m.paths.push({ owner: a.pawn[0], idx: a.pawn[1], path: a.path || [] }); // tracé du chemin jusqu'à cette case
-      }
+  // Trajets montrés : ceux du pion survolé (aperçu : ses cases d'arrivée ne sont pas cliquables), sinon ceux
+  // du pion choisi. Chaque case traversée porte son nombre de pas, chaque case d'arrivée aussi (dans son cercle).
+  let shown = ui.selectedPawn;
+  let ghost = false;
+  if (!ui.hoverTarget && ui.hoverPawn && ui.hoverPawn !== ui.selectedPawn && pawnChoices(ch, ui.hoverPawn).length) {
+    shown = ui.hoverPawn;
+    ghost = true;
+  }
+  const list = pawnChoices(ch, shown);
+  for (const a of list) {
+    if (a.type === 'swap') {
+      if (!ghost) m.swapTargets.add(refStr(a.with));
+    } else if (a.type !== 'enter') {
+      const path = a.path || [];
+      m.targets.push({ key: a.key, owner: a.pawn[0], idx: a.pawn[1], pos: a.to, label: String(path.length), ghost });
+      m.paths.push({ owner: a.pawn[0], idx: a.pawn[1], path, hot: a.key === ui.hoverTarget });
     }
   }
-  // Aperçu au survol : trajet, case d'arrivée et pions mangés.
-  let preview = null;
-  if (ui.hoverTarget) preview = ch.find((a) => a.key === ui.hoverTarget);
-  else if (ui.hoverPawn) {
-    const [hs, hi] = ui.hoverPawn.split('.').map(Number);
-    if (ui.selectedPawn) {
-      preview = ch.find((a) => a.type === 'swap' && refStr(a.pawn) === ui.selectedPawn && refStr(a.with) === ui.hoverPawn) || null;
-    } else {
-      const list =
-        g.pawns[hs][hi] === BASE
-          ? ch.filter((a) => a.type === 'enter' && a.pawn[0] === hs)
-          : ch.filter((a) => a.pawn && a.type !== 'enter' && refStr(a.pawn) === ui.hoverPawn);
-      if (list.length === 1 && list[0].type !== 'swap') preview = list[0];
-    }
-  }
-  if (preview && preview.type !== 'swap') {
-    m.path = { owner: preview.pawn[0], idx: preview.pawn[1], path: preview.path };
-    if (!m.targets.some((t) => t.key === preview.key))
-      m.targets.push({ key: preview.key, owner: preview.pawn[0], idx: preview.pawn[1], pos: preview.to, label: '', ghost: true });
-    for (const c of preview.captures || []) m.captures.add(refStr(c));
-  }
+  // Pions mangés : ceux du coup dont on survole la case d'arrivée, ou du seul coup possible du pion montré.
+  const preview = ui.hoverTarget ? ch.find((a) => a.key === ui.hoverTarget) : list.length === 1 ? list[0] : null;
+  for (const c of preview?.captures || []) m.captures.add(refStr(c));
   board.setMarks(m);
 }
 
@@ -920,7 +917,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 // Accès console pour les tests (le serveur reste seul juge des coups).
-window.tockDebug = { S, ui, actions, act, giveCard, send, board };
+window.tockDebug = { S, ui, actions, act, giveCard, send, board, renderGame };
 
 // ======================================================================== démarrage
 $('#home-name').value = S.name;

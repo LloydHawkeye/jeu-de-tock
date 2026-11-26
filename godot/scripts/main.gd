@@ -1073,6 +1073,17 @@ func _choices() -> Array:
 	return acts.filter(func(a): return a.get("card") == sel_card and a.get("type") != "discard")
 
 
+## Coups possibles d'un pion parmi `ch` (pour un pion de l'enclos : la sortie).
+func _pawn_choices(ch: Array, r: String) -> Array:
+	var parts := r.split(".")
+	if parts.size() != 2:
+		return []
+	var s := int(parts[0])
+	if int(game["pawns"][s][int(parts[1])]) == D.BASE:
+		return ch.filter(func(a): return a.get("type") == "enter" and int(a["pawn"][0]) == s)
+	return ch.filter(func(a): return a.get("pawn") != null and a.get("type") != "enter" and _ref(a["pawn"]) == r)
+
+
 func _texture_for(card: String) -> Texture2D:
 	var key := card.to_upper()
 	if card_textures.has(key):
@@ -1301,21 +1312,19 @@ func _on_pawn_clicked(s: int, i: int) -> void:
 			if a.get("type") == "swap" and _ref(a["pawn"]) == sel_pawn and _ref(a["with"]) == r:
 				_act(a)
 				return
-	if int(game["pawns"][s][i]) == D.BASE:
-		for a in ch:
-			if a.get("type") == "enter" and int(a["pawn"][0]) == s:
-				_act(a)
-				return
-	var mine := ch.filter(func(a): return a.get("pawn") != null and a.get("type") != "enter" and _ref(a["pawn"]) == r)
-	if mine.is_empty():
+	var mine := _pawn_choices(ch, r)
+	if mine.is_empty() or sel_pawn == r:
+		# Pion qui ne peut pas bouger, ou pion déjà choisi : on le relâche.
 		if sel_pawn != "":
 			sel_pawn = ""
 			_render_game()
 		return
-	if mine.size() == 1 and mine[0].get("type") != "swap":
+	# Un seul coup possible : il est joué tout de suite. Mais si on regardait les trajets d'un autre pion,
+	# cliquer celui-ci montre d'abord les siens (on joue ensuite en cliquant sa case d'arrivée).
+	if sel_pawn == "" and mine.size() == 1 and mine[0].get("type") != "swap":
 		_act(mine[0])
 		return
-	sel_pawn = "" if sel_pawn == r else r
+	sel_pawn = r
 	_render_game()
 
 
@@ -1596,10 +1605,21 @@ func _render_players() -> void:
 			var sb := _sb(Color(D.GOLD, 0.14) if active else Color(1, 1, 1, 0.05), 10, D.GOLD if active else Color(0, 0, 0, 0), 1 if active else 0)
 			sb.set_content_margin_all(7)
 			row.add_theme_stylebox_override("panel", sb)
+			# Deux lignes : le nom, puis « bot moyen · 2 cartes · maison 1/4 » (sur une seule ligne,
+			# un nom un peu long avec son niveau de bot était coupé).
 			var h := HBoxContainer.new()
+			h.add_theme_constant_override("separation", 8)
 			row.add_child(h)
-			h.add_child(_label("●", 16, D.SEAT_MAIN[s]))
-			var nm := str(st.get("name", D.SEAT_NAMES[s]))
+			var dot := _label("●", 16, D.SEAT_MAIN[s])
+			dot.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			h.add_child(dot)
+			var col := VBoxContainer.new()
+			col.add_theme_constant_override("separation", -2)
+			col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			h.add_child(col)
+			var nl := _label(str(st.get("name", D.SEAT_NAMES[s])) + ("  ◂" if active else ""), 15)
+			nl.clip_text = true
+			col.add_child(nl)
 			var tags := []
 			if st.get("isYou", false):
 				tags.append("toi")
@@ -1609,20 +1629,17 @@ func _render_players() -> void:
 				tags.append("pilote auto" if st.get("autopilot", false) else "déconnecté")
 			if game.get("phase") == "exchange" and s == _starter():
 				tags.append("commence")
-			if not tags.is_empty():
-				nm += " (" + ", ".join(PackedStringArray(tags)) + ")"
-			var nl := _label(nm + ("  ◂" if active else ""), 15)
-			nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			nl.clip_text = true
-			h.add_child(nl)
 			var home := 0
 			for p in game["pawns"][s]:
 				if int(p) >= D.HOME:
 					home += 1
-			var info := "%d cartes · maison %d/4" % [int(counts[s]), home]
 			if game.get("phase") == "exchange":
-				info = "carte donnée ✓" if bool(exchanged[s]) else "choisit…"
-			h.add_child(_label(info, 12, D.MUTED))
+				tags.append("carte donnée ✓" if bool(exchanged[s]) else "choisit…")
+			else:
+				tags.append("%d cartes · maison %d/4" % [int(counts[s]), home])
+			var il := _label(" · ".join(PackedStringArray(tags)), 12, D.MUTED)
+			il.clip_text = true
+			col.add_child(il)
 			players_box.add_child(row)
 
 
@@ -1753,13 +1770,17 @@ func _render_prompt() -> void:
 		else:
 			var ch := _choices()
 			if sel_pawn != "":
-				var sel := ch.filter(func(a): return a.get("pawn") != null and _ref(a["pawn"]) == sel_pawn)
+				var sel := _pawn_choices(ch, sel_pawn)
 				if not sel.is_empty() and sel[0].get("type") == "swap":
 					html = "[color=#ffdf8a]Valet : clique sur le pion à échanger[/color] (cerclé de bleu)."
+				elif not sel.is_empty() and sel[0].get("type") == "enter":
+					html = "[color=#ffdf8a]%s : clique sur ta case départ pour sortir un pion.[/color]" % D.card_name(sel_card)
 				elif D.rank_of(sel_card) == "7":
 					html = "[color=#ffdf8a]7 : clique sur la case d'arrivée[/color] (le chiffre = nombre de pas)."
-				else:
+				elif sel.size() > 1:
 					html = "[color=#ffdf8a]%s : clique sur la case d'arrivée[/color] (entrer dans la maison, ou passer devant et continuer)." % D.card_name(sel_card)
+				else:
+					html = "[color=#ffdf8a]%s : clique sur la case d'arrivée pour jouer ce pion[/color] (ou choisis-en un autre)." % D.card_name(sel_card)
 			elif D.rank_of(sel_card) == "J":
 				html = "[color=#ffdf8a]%s : clique sur un de tes pions (qui brillent), puis sur le pion à échanger.[/color]" % D.card_name(sel_card)
 			elif D.rank_of(sel_card) == "7":
@@ -1775,7 +1796,7 @@ func _render_marks() -> void:
 	if busy or game.is_empty():
 		board.set_marks({})
 		return
-	var m := {"movable": {}, "hint": {}, "selected": sel_pawn, "swap_targets": {}, "captures": {}, "targets": [], "path": null, "paths": []}
+	var m := {"movable": {}, "hint": {}, "selected": sel_pawn, "swap_targets": {}, "captures": {}, "targets": [], "paths": []}
 	var ch := _choices()
 	_pawns_of(ch, m["movable"])
 	# Sortie possible : la case départ devient une cible cliquable (en plus des pions de l'enclos).
@@ -1784,47 +1805,31 @@ func _render_marks() -> void:
 			m["targets"].append({"key": a["key"], "owner": int(a["pawn"][0]), "idx": int(a["pawn"][1]), "pos": int(a["to"]), "label": "", "ghost": false})
 	if sel_card == "" and game.get("seven") == null and hover_card != "":
 		_pawns_of(_actions().filter(func(a): return a.get("card") == hover_card and a.get("type") != "discard"), m["hint"])
-	if sel_pawn != "":
-		for a in ch:
-			if a.get("pawn") == null or _ref(a["pawn"]) != sel_pawn:
-				continue
-			if a.get("type") == "swap":
+	# Trajets montrés : ceux du pion survolé (aperçu : ses cases d'arrivée ne sont pas cliquables), sinon ceux
+	# du pion choisi. Chaque case traversée porte son nombre de pas, chaque case d'arrivée aussi (dans son cercle).
+	var shown := sel_pawn
+	var ghost := false
+	if hover_target == "" and hover_pawn != "" and hover_pawn != sel_pawn and not _pawn_choices(ch, hover_pawn).is_empty():
+		shown = hover_pawn
+		ghost = true
+	var list: Array = _pawn_choices(ch, shown) if shown != "" else []
+	for a in list:
+		if a.get("type") == "swap":
+			if not ghost:
 				m["swap_targets"][_ref(a["with"])] = true
-			elif a.get("type") != "enter":
-				m["targets"].append({"key": a["key"], "owner": int(a["pawn"][0]), "idx": int(a["pawn"][1]), "pos": int(a["to"]), "label": str(int(a["steps"])) if a.get("type") == "seven" else "", "ghost": false})
-				# Tracé du chemin jusqu'à cette case (utile quand un 7 contourne une maison pleine).
-				m["paths"].append({"owner": int(a["pawn"][0]), "idx": int(a["pawn"][1]), "path": a.get("path", [])})
+		elif a.get("type") != "enter":
+			var path: Array = a.get("path", [])
+			m["targets"].append({"key": a["key"], "owner": int(a["pawn"][0]), "idx": int(a["pawn"][1]), "pos": int(a["to"]), "label": str(path.size()), "ghost": ghost})
+			m["paths"].append({"owner": int(a["pawn"][0]), "idx": int(a["pawn"][1]), "path": path, "hot": a["key"] == hover_target})
+	# Pions mangés : ceux du coup dont on survole la case d'arrivée, ou du seul coup possible du pion montré.
 	var preview = null
 	if hover_target != "":
 		for a in ch:
 			if a.get("key") == hover_target:
 				preview = a
-	elif hover_pawn != "":
-		var parts := hover_pawn.split(".")
-		var hs := int(parts[0])
-		var hi := int(parts[1])
-		if sel_pawn != "":
-			for a in ch:
-				if a.get("type") == "swap" and _ref(a["pawn"]) == sel_pawn and _ref(a["with"]) == hover_pawn:
-					preview = a
-		else:
-			var list := []
-			for a in ch:
-				if int(game["pawns"][hs][hi]) == D.BASE:
-					if a.get("type") == "enter" and int(a["pawn"][0]) == hs:
-						list.append(a)
-				elif a.get("pawn") != null and a.get("type") != "enter" and _ref(a["pawn"]) == hover_pawn:
-					list.append(a)
-			if list.size() == 1 and list[0].get("type") != "swap":
-				preview = list[0]
-	if preview is Dictionary and preview.get("type") != "swap":
-		m["path"] = {"owner": int(preview["pawn"][0]), "idx": int(preview["pawn"][1]), "path": preview.get("path", [])}
-		var exists := false
-		for t in m["targets"]:
-			if t["key"] == preview["key"]:
-				exists = true
-		if not exists:
-			m["targets"].append({"key": preview["key"], "owner": int(preview["pawn"][0]), "idx": int(preview["pawn"][1]), "pos": int(preview["to"]), "label": "", "ghost": true})
+	elif list.size() == 1:
+		preview = list[0]
+	if preview is Dictionary:
 		for c in preview.get("captures", []):
 			m["captures"][_ref(c)] = true
 	board.set_marks(m)
@@ -2096,6 +2101,79 @@ func _tour_turn(acts: Array, a: Dictionary) -> Dictionary:
 	return a
 
 
+## Visite : le cas signalé, joué à la souris comme un joueur. Un 3 avec deux pions jouables : l'un peut
+## entrer dans sa maison ou passer devant (deux trajets), l'autre n'a qu'un trajet. Survoler un pion montre
+## son trajet numéroté ; cliquer l'autre pion pendant qu'on regarde le premier doit le choisir, pas le jouer.
+func _tour_routes() -> void:
+	var E = load("res://scripts/host/engine.gd")
+	var seat := maxi(_seat(), 0)
+	var st := 18 * seat
+	var pawns := []
+	var fr := []
+	for s in D.SEATS:
+		pawns.append([D.BASE, D.BASE, D.BASE, D.BASE])
+		fr.append([false, false, false, false])
+	pawns[seat] = [(st + 68) % D.TRACK, (st + 14) % D.TRACK, D.HOME + 3, D.BASE]
+	pawns[(seat + 1) % D.SEATS] = [(st + 30) % D.TRACK, (st + 44) % D.TRACK, D.BASE, D.BASE]
+	pawns[(seat + 2) % D.SEATS] = [(st + 52) % D.TRACK, D.BASE, D.BASE, D.BASE]
+	var hand := ["2D", "3S"]
+	var hands := [[], [], [], []]
+	hands[seat] = hand
+	var state := {"phase": "play", "turn": seat, "seven": null, "hands": hands, "board": {"pawns": pawns, "fresh": fr}, "options": E.normalize_options({})}
+	game["phase"] = "play"
+	game["turn"] = seat
+	game["seven"] = null
+	game["pawns"] = pawns
+	game["fresh"] = fr
+	me["hand"] = hand
+	me["actions"] = E.legal_actions(state, seat)
+	busy = false
+	sent_act_version = -2
+	sel_card = ""
+	sel_pawn = ""
+	hover_pawn = ""
+	hover_target = ""
+	board.set_pawns(pawns, fr)
+	_render_game()
+	_on_card_clicked("3S")
+	await _tour_shot("14-carte-3")
+	await _tour_mouse_at(board.pos_xy(seat, 1, pawns[seat][1]), false)
+	await _tour_shot("15-survol-pion")
+	await _tour_mouse_at(board.pos_xy(seat, 0, pawns[seat][0]), true)
+	print("[autotest] clic sur le pion à deux trajets : choisi %s" % sel_pawn)
+	await _tour_shot("16-deux-trajets")
+	await _tour_mouse_at(board.pos_xy(seat, 1, pawns[seat][1]), false)
+	await _tour_shot("17-survol-autre-pion")
+	await _tour_mouse_at(board.pos_xy(seat, 1, pawns[seat][1]), true)
+	print("[autotest] clic sur l'autre pion pendant qu'un pion est choisi : choisi %s, coup joué : %s" % [sel_pawn, "oui" if sent_act_version != -2 else "non"])
+	await _tour_shot("18-autre-pion-choisi")
+	# Retour au premier pion, puis survol de sa case d'arrivée dans la maison : ce trajet ressort.
+	await _tour_mouse_at(board.pos_xy(seat, 0, pawns[seat][0]), true)
+	for a in _pawn_choices(_choices(), "%d.0" % seat):
+		if D.is_home(int(a["to"])):
+			await _tour_mouse_at(board.pos_xy(seat, 0, int(a["to"])), false)
+	print("[autotest] survol de la case d'arrivée : %s" % hover_target)
+	await _tour_shot("19-survol-arrivee")
+
+
+## Visite : amène la vraie souris sur un point du plateau (et clique), comme un joueur.
+func _tour_mouse_at(bp: Vector2, click: bool) -> void:
+	var gp: Vector2 = board.get_global_transform_with_canvas() * (board._xf() * bp)
+	var mv := InputEventMouseMotion.new()
+	mv.position = gp
+	mv.global_position = gp
+	get_viewport().push_input(mv)
+	if click:
+		for pressed in [true, false]:
+			var ev := InputEventMouseButton.new()
+			ev.button_index = MOUSE_BUTTON_LEFT
+			ev.pressed = pressed
+			ev.position = gp
+			ev.global_position = gp
+			get_viewport().push_input(ev)
+	await get_tree().process_frame
+
+
 func _autotest_finish(code: int, why: String) -> void:
 	if finishing:
 		return
@@ -2138,18 +2216,8 @@ func _autotest_finish(code: int, why: String) -> void:
 		for k in 9:
 			prompt_actions.add_child(_button("%d pas · mange 1 · maison" % (k + 1), func(): pass))
 		await _tour_shot("13-chemins-du-7")
-		# Un 3 sur un pion à 2 cases du pieu : entrer dans la maison, ou passer devant (au choix).
 		_clear(prompt_actions)
-		board.set_pawns([[68, -1, -1, -1], [-1, -1, -1, -1], [-1, -1, -1, -1], [-1, -1, -1, -1]], fr)
-		var two := [[69, 70, 100], [69, 70, 71]]
-		var tm2 := {"movable": {}, "selected": "0.0", "targets": [], "paths": []}
-		for k in two.size():
-			var r2: Array = two[k]
-			tm2["targets"].append({"key": "m%d" % k, "owner": 0, "idx": 0, "pos": int(r2[-1]), "label": "", "ghost": false})
-			tm2["paths"].append({"owner": 0, "idx": 0, "path": r2})
-		board.set_marks(tm2)
-		prompt_label.text = "[color=#ffdf8a]3 : clique sur la case d'arrivée[/color] (entrer dans la maison, ou passer devant et continuer)."
-		await _tour_shot("14-maison-ou-piste")
+		await _tour_routes()
 	if screenshot_path != "" and DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
