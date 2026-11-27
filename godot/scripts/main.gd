@@ -21,6 +21,7 @@ const DEFAULT_SERVER := "ws://localhost:3000/ws"
 const IMAGE_EXT := ["png", "jpg", "jpeg", "webp", "svg"]
 const ALIASES := {"ROI": "K", "DAME": "Q", "VALET": "J", "AS": "A", "DOS": "BACK", "JOKER": "JK"}
 const BOT_LEVELS := ["facile", "moyen", "fort"]
+const BASE_SIZE := Vector2i(1280, 800) # taille de référence de l'interface (project.godot)
 
 # --- connexion et état reçu du serveur
 var client_id := ""
@@ -56,6 +57,7 @@ var server_info := {"publicUrl": null, "lanUrls": []}
 var want_tunnel := true
 var fullscreen := false
 var sound_on := true
+var card_scale := 1.0 # taille des cartes de la main (×1 pour un écran de 800 de haut, plus sur un écran plus haut)
 
 # --- test automatique
 var autotest := false
@@ -129,6 +131,8 @@ func _ready() -> void:
 		return # serveur sans interface : tout est géré par l'autoload Host
 	_load_config()
 	_parse_args()
+	get_window().size_changed.connect(_fit_scale)
+	_fit_scale()
 	theme = _make_theme()
 	sound = SoundFx.new()
 	sound.enabled = sound_on
@@ -162,6 +166,31 @@ func _ready() -> void:
 	_render_conn()
 	if autotest:
 		print("[autotest] serveur : ", Net.url)
+
+
+## Netteté : l'interface (prévue pour 1280×800) n'est agrandie que par des facteurs entiers, ×1 en 1080p,
+## ×2 en 4K. Elle remplit l'écran en gagnant de la place, dessinée pixel pour pixel, comme la version web à
+## 100 %. Agrandie ×1,35 pour remplir un écran 1080p, chaque lettre et chaque bord tombaient entre deux
+## pixels : texte flou, comme rogné. Une fenêtre plus petite que 1280×800 est réduite, pour tout montrer.
+func _fit_scale() -> void:
+	var win := get_window()
+	var s := Vector2(win.size)
+	var k := floorf(minf(s.x / BASE_SIZE.x, s.y / BASE_SIZE.y))
+	var target := Vector2i((s / k).round()) if k >= 1.0 else BASE_SIZE
+	if win.content_scale_size != target:
+		win.content_scale_size = target
+	# Hauteur de l'interface : celle de la fenêtre à ×1, sinon celle de 1280×800 étendue à la fenêtre.
+	var tall := float(target.y) if k >= 1.0 else maxf(BASE_SIZE.y, BASE_SIZE.x * s.y / maxf(s.x, 1.0))
+	# Les cartes de la main grandissent avec la hauteur pour rester lisibles (×1,33 en 1080p), dessinées à
+	# leur vraie taille : nettes.
+	var cs := clampf(tall / BASE_SIZE.y, 1.0, 2.0)
+	if absf(cs - card_scale) > 0.005:
+		card_scale = cs
+		if hand_box != null:
+			hand_box.custom_minimum_size = Vector2(0, 162.0 * card_scale)
+			hand_box.add_theme_constant_override("separation", roundi(12.0 * card_scale))
+			if screen == "game":
+				_render_hand()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -347,6 +376,8 @@ func _sb(bg: Color, radius: int, border := Color(0, 0, 0, 0), bw := 0) -> StyleB
 	sb.bg_color = bg
 	sb.set_corner_radius_all(radius)
 	sb.anti_aliasing = true
+	# Bord adouci sur un demi-pixel seulement : agrandies (plein écran), les bordures fines restent nettes.
+	sb.anti_aliasing_size = 0.5
 	if bw > 0:
 		sb.set_border_width_all(bw)
 		sb.border_color = border
@@ -780,8 +811,8 @@ func _build_game() -> Control:
 	pr.add_child(prompt_actions)
 	hand_box = HBoxContainer.new()
 	hand_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	hand_box.custom_minimum_size = Vector2(0, 162)
-	hand_box.add_theme_constant_override("separation", 12)
+	hand_box.custom_minimum_size = Vector2(0, 162.0 * card_scale)
+	hand_box.add_theme_constant_override("separation", roundi(12.0 * card_scale))
 	v.add_child(hand_box)
 	return m
 
@@ -1833,12 +1864,13 @@ func _render_hand() -> void:
 		sp["drawn"] = me.get("drawn") == card
 		specs.append(sp)
 	# Main inchangée (ex. un autre joueur vient de donner sa carte) : on garde les cartes affichées.
-	if _same_sig(hand_box, str(specs)):
+	if _same_sig(hand_box, str([specs, card_scale])):
 		return
 	_clear(hand_box)
 	for sp in specs:
 		var card: String = sp["card"]
 		var cv = CardView.new()
+		cv.custom_minimum_size = CardView.BASE_SIZE * card_scale
 		cv.size_flags_vertical = Control.SIZE_SHRINK_END
 		cv.setup(card, _texture_for(card))
 		cv.pickable = sp["pickable"]

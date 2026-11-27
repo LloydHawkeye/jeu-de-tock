@@ -20,9 +20,11 @@ var outline_color := Color(0, 0, 0, 0)
 var badge_text := ""
 var _hover := false
 
+const BASE_SIZE := Vector2(96, 134) # taille d'une carte de la main à ×1
+
 
 func _init() -> void:
-	custom_minimum_size = Vector2(96, 134)
+	custom_minimum_size = BASE_SIZE
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_entered.connect(_on_enter)
 	mouse_exited.connect(_on_exit)
@@ -64,13 +66,15 @@ func _box(bg: Color, radius: float) -> StyleBoxFlat:
 func _draw() -> void:
 	var w := size.x
 	var h := size.y
+	# Soulèvement (carte choisie, survolée, donnée), proportionnel à la taille de la carte.
+	var u := h / BASE_SIZE.y
 	var lift := 0.0
 	if selected:
-		lift = -16.0
+		lift = -16.0 * u
 	elif _hover and (playable or pickable):
-		lift = -7.0
+		lift = -7.0 * u
 	elif given:
-		lift = 8.0
+		lift = 8.0 * u
 	var rect := Rect2(0, lift, w, h)
 	var radius := w * 0.09
 	if outline_color.a > 0.0:
@@ -110,6 +114,28 @@ func _draw() -> void:
 		draw_string(font2, Vector2(br2.position.x, br2.position.y + fs2 * 1.12), badge_text, HORIZONTAL_ALIGNMENT_CENTER, bw2, fs2, Color("#3a2a00"))
 
 
+## Police pour le texte tourné (bandeau penché, coin retourné). Le calage des lettres sur les pixels et le
+## lissage ClearType (réglages du projet, pour un texte droit bien net) mettent un texte incliné en escalier :
+## cette copie de la police les désactive.
+static var _turned: Font
+
+
+static func _turned_font(font: Font) -> Font:
+	if _turned == null:
+		var base: Font = font
+		if font is FontVariation and (font as FontVariation).base_font != null:
+			base = (font as FontVariation).base_font
+		if base is FontFile:
+			var f := (base as FontFile).duplicate() as FontFile
+			f.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+			f.hinting = TextServer.HINTING_NONE
+			f.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_ONE_QUARTER
+			_turned = f
+		else:
+			_turned = font
+	return _turned
+
+
 func _draw_face(rect: Rect2) -> void:
 	var font := get_theme_default_font()
 	var w := rect.size.x
@@ -135,7 +161,7 @@ func _draw_face(rect: Rect2) -> void:
 		if joker:
 			_draw_star(cp + Vector2(fc * 0.55, fc * 0.75), fc * 0.62, ink)
 		else:
-			_draw_corner(cp, corner, s, fc, ink, font)
+			_draw_corner(cp, corner, s, fc, ink, font if k == 0 else _turned_font(font))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# Symbole central
 	if p.get("icon", "") == "swap":
@@ -145,6 +171,7 @@ func _draw_face(rect: Rect2) -> void:
 		var fb := int(w * (0.3 if big.length() <= 2 else 0.26))
 		draw_string(font, Vector2(o.x, o.y + h * 0.38), big, HORIZONTAL_ALIGNMENT_CENTER, w, fb, ink)
 	# Pastille (sortie / échange) ou bandeau du 7
+	var text_min := o.y + h * 0.42 # la description ne remonte pas plus haut (sous la pastille ou le bandeau)
 	if p.has("pill"):
 		var fp := int(w * 0.085)
 		var pill: String = p["pill"]
@@ -152,13 +179,21 @@ func _draw_face(rect: Rect2) -> void:
 		var pr := Rect2(o.x + (w - pw) * 0.5, o.y + h * 0.46, pw, fp * 1.6)
 		draw_style_box(_box(Color("#1f7a4d"), fp), pr)
 		draw_string(font, Vector2(pr.position.x, pr.position.y + fp * 1.18), pill, HORIZONTAL_ALIGNMENT_CENTER, pw, fp, Color.WHITE)
+		text_min = pr.end.y + h * 0.015
 	if p.has("ribbon"):
 		var fr := int(w * 0.085)
 		# Le texte du joker tient sur 3 lignes : son bandeau monte un peu pour ne pas le cacher.
 		draw_set_transform(o + Vector2(w * 0.5, h * (0.47 if joker else 0.52)), -0.14, Vector2.ONE)
-		draw_rect(Rect2(-w * 0.5, -fr * 0.85, w, fr * 1.7), Color("#6b3fb5") if joker else Color("#b3261e"))
-		draw_string(font, Vector2(-w * 0.5, fr * 0.38), p["ribbon"], HORIZONTAL_ALIGNMENT_CENTER, w, fr, Color.WHITE)
+		# Bandeau penché : un rectangle penché a des bords en escalier, un contour lissé les adoucit.
+		var band := Color("#6b3fb5") if joker else Color("#b3261e")
+		var pts := PackedVector2Array([Vector2(-w * 0.5, -fr * 0.85), Vector2(w * 0.5, -fr * 0.85), Vector2(w * 0.5, fr * 0.85), Vector2(-w * 0.5, fr * 0.85)])
+		draw_colored_polygon(pts, band)
+		pts.append(pts[0])
+		draw_polyline(pts, band, 1.0, true)
+		draw_string(_turned_font(font), Vector2(-w * 0.5, fr * 0.38), p["ribbon"], HORIZONTAL_ALIGNMENT_CENTER, w, fr, Color.WHITE)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		# Bord bas du bandeau penché, au-dessus du texte (centré sur 66 % de la largeur).
+		text_min = o.y + h * (0.47 if joker else 0.52) + fr * 0.85 + w * 0.33 * sin(0.14) + h * 0.01
 	# Description
 	if not compact:
 		var ft := int(w * 0.092)
@@ -167,7 +202,11 @@ func _draw_face(rect: Rect2) -> void:
 			text += "\n" + str(p["small"])
 		var tw := w * 0.66
 		var block := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, tw, ft)
-		var top := o.y + h * 0.83 - block.y
+		# Texte trop long (Valet : 4 lignes) : il rétrécit plutôt que de passer sous la pastille.
+		while o.y + h * 0.83 - block.y < text_min and ft > int(w * 0.06):
+			ft -= 1
+			block = font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, tw, ft)
+		var top := maxf(o.y + h * 0.83 - block.y, text_min)
 		draw_multiline_string(font, Vector2(o.x + (w - tw) * 0.5, top + font.get_ascent(ft)), text, HORIZONTAL_ALIGNMENT_CENTER, tw, ft, -1, Color("#2b2b2b"))
 
 
@@ -181,21 +220,21 @@ func _draw_corner(pos: Vector2, corner: String, suit: String, fs: int, ink: Colo
 func _draw_suit(c: Vector2, sz: float, suit: String, col: Color) -> void:
 	match suit:
 		"D":
-			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -sz), c + Vector2(sz * 0.72, 0), c + Vector2(0, sz), c + Vector2(-sz * 0.72, 0)]), col)
+			_poly(PackedVector2Array([c + Vector2(0, -sz), c + Vector2(sz * 0.72, 0), c + Vector2(0, sz), c + Vector2(-sz * 0.72, 0)]), col)
 		"H":
-			draw_circle(c + Vector2(-sz * 0.45, -sz * 0.25), sz * 0.52, col)
-			draw_circle(c + Vector2(sz * 0.45, -sz * 0.25), sz * 0.52, col)
-			draw_colored_polygon(PackedVector2Array([c + Vector2(-sz * 0.96, -sz * 0.05), c + Vector2(sz * 0.96, -sz * 0.05), c + Vector2(0, sz)]), col)
+			draw_circle(c + Vector2(-sz * 0.45, -sz * 0.25), sz * 0.52, col, true, -1.0, true)
+			draw_circle(c + Vector2(sz * 0.45, -sz * 0.25), sz * 0.52, col, true, -1.0, true)
+			_poly(PackedVector2Array([c + Vector2(-sz * 0.96, -sz * 0.05), c + Vector2(sz * 0.96, -sz * 0.05), c + Vector2(0, sz)]), col)
 		"S":
-			draw_circle(c + Vector2(-sz * 0.45, sz * 0.2), sz * 0.5, col)
-			draw_circle(c + Vector2(sz * 0.45, sz * 0.2), sz * 0.5, col)
-			draw_colored_polygon(PackedVector2Array([c + Vector2(-sz * 0.94, sz * 0.12), c + Vector2(sz * 0.94, sz * 0.12), c + Vector2(0, -sz)]), col)
-			draw_colored_polygon(PackedVector2Array([c + Vector2(0, sz * 0.3), c + Vector2(sz * 0.32, sz * 1.05), c + Vector2(-sz * 0.32, sz * 1.05)]), col)
+			draw_circle(c + Vector2(-sz * 0.45, sz * 0.2), sz * 0.5, col, true, -1.0, true)
+			draw_circle(c + Vector2(sz * 0.45, sz * 0.2), sz * 0.5, col, true, -1.0, true)
+			_poly(PackedVector2Array([c + Vector2(-sz * 0.94, sz * 0.12), c + Vector2(sz * 0.94, sz * 0.12), c + Vector2(0, -sz)]), col)
+			_poly(PackedVector2Array([c + Vector2(0, sz * 0.3), c + Vector2(sz * 0.32, sz * 1.05), c + Vector2(-sz * 0.32, sz * 1.05)]), col)
 		_:
-			draw_circle(c + Vector2(0, -sz * 0.45), sz * 0.42, col)
-			draw_circle(c + Vector2(-sz * 0.47, sz * 0.12), sz * 0.42, col)
-			draw_circle(c + Vector2(sz * 0.47, sz * 0.12), sz * 0.42, col)
-			draw_colored_polygon(PackedVector2Array([c + Vector2(0, sz * 0.1), c + Vector2(sz * 0.3, sz * 1.05), c + Vector2(-sz * 0.3, sz * 1.05)]), col)
+			draw_circle(c + Vector2(0, -sz * 0.45), sz * 0.42, col, true, -1.0, true)
+			draw_circle(c + Vector2(-sz * 0.47, sz * 0.12), sz * 0.42, col, true, -1.0, true)
+			draw_circle(c + Vector2(sz * 0.47, sz * 0.12), sz * 0.42, col, true, -1.0, true)
+			_poly(PackedVector2Array([c + Vector2(0, sz * 0.1), c + Vector2(sz * 0.3, sz * 1.05), c + Vector2(-sz * 0.3, sz * 1.05)]), col)
 
 
 ## Étoile à 5 branches (coin du joker).
@@ -204,12 +243,19 @@ func _draw_star(c: Vector2, radius: float, col: Color) -> void:
 	for k in 10:
 		var a := -PI / 2.0 + k * PI / 5.0
 		pts.append(c + Vector2(cos(a), sin(a)) * (radius if k % 2 == 0 else radius * 0.45))
-	draw_colored_polygon(pts, col)
+	_poly(pts, col)
 
 
 func _draw_swap(c: Vector2, sz: float, col: Color) -> void:
 	var wl := sz * 0.22
 	draw_line(c + Vector2(-sz, -sz * 0.35), c + Vector2(sz * 0.7, -sz * 0.35), col, wl, true)
-	draw_colored_polygon(PackedVector2Array([c + Vector2(sz, -sz * 0.35), c + Vector2(sz * 0.45, -sz * 0.8), c + Vector2(sz * 0.45, sz * 0.1)]), col)
+	_poly(PackedVector2Array([c + Vector2(sz, -sz * 0.35), c + Vector2(sz * 0.45, -sz * 0.8), c + Vector2(sz * 0.45, sz * 0.1)]), col)
 	draw_line(c + Vector2(sz, sz * 0.45), c + Vector2(-sz * 0.7, sz * 0.45), col, wl, true)
-	draw_colored_polygon(PackedVector2Array([c + Vector2(-sz, sz * 0.45), c + Vector2(-sz * 0.45, 0.0), c + Vector2(-sz * 0.45, sz * 0.9)]), col)
+	_poly(PackedVector2Array([c + Vector2(-sz, sz * 0.45), c + Vector2(-sz * 0.45, 0.0), c + Vector2(-sz * 0.45, sz * 0.9)]), col)
+
+## Polygone plein au contour lissé (draw_colored_polygon seul laisse des bords en escalier).
+func _poly(pts: PackedVector2Array, col: Color) -> void:
+	draw_colored_polygon(pts, col)
+	var loop := pts.duplicate()
+	loop.append(pts[0])
+	draw_polyline(loop, col, 1.0, true)

@@ -74,6 +74,7 @@ func _init() -> void:
 		_lift.append([1.0, 1.0, 1.0, 1.0])
 		for i in D.PAWNS:
 			_order.append(Vector2i(s, i))
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_make_wood()
 	_make_glow()
 	_center_card = CardView.new()
@@ -439,9 +440,12 @@ func _pawn_at(bp: Vector2) -> String:
 
 
 # ------------------------------------------------------------------ dessin
-## Texture de bois veiné générée une fois (veines horizontales ondulées).
+## Texture de bois veiné générée une fois (veines horizontales ondulées). Assez grande (1024 px, environ 0,2 s)
+## pour rester nette en plein écran : en 256 px, elle était agrandie près de 5 fois et paraissait floue. Les
+## mipmaps la gardent propre quand la fenêtre est petite.
 func _make_wood() -> void:
-	var px := 256
+	var px := 1024
+	var k := 256.0 / px # même dessin qu'avant, à une résolution 4 fois plus fine
 	var img := Image.create_empty(px, px, false, Image.FORMAT_RGB8)
 	var noise := FastNoiseLite.new()
 	noise.noise_type = FastNoiseLite.TYPE_PERLIN
@@ -453,10 +457,11 @@ func _make_wood() -> void:
 	var dark := Color("#b5844e")
 	for y in px:
 		for x in px:
-			var n := noise.get_noise_2d(x * 0.35, y * 2.2)
-			var stripe := pow(0.5 + 0.5 * sin(y * 0.36 + n * 9.0), 6.0)
-			var c := light.lerp(mid, 0.5 + 0.5 * noise.get_noise_2d(x * 1.5 + 500.0, y * 0.6))
+			var n := noise.get_noise_2d(x * k * 0.35, y * k * 2.2)
+			var stripe := pow(0.5 + 0.5 * sin(y * k * 0.36 + n * 9.0), 6.0)
+			var c := light.lerp(mid, 0.5 + 0.5 * noise.get_noise_2d(x * k * 1.5 + 500.0, y * k * 0.6))
 			img.set_pixel(x, y, c.lerp(dark, stripe * 0.42))
+	img.generate_mipmaps()
 	_wood = ImageTexture.create_from_image(img)
 
 
@@ -519,9 +524,20 @@ func _sb(bg: Color, radius: float, border := Color(0, 0, 0, 0), bw := 0) -> Styl
 	return sb
 
 
-func _text(font: Font, center: Vector2, text: String, fs: int, col: Color) -> void:
-	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	draw_string(font, Vector2(center.x - w * 0.5, center.y + fs * 0.35), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+## Texte du plateau (centré sur un point du plateau). Il est dessiné à sa vraie taille à l'écran, calé sur
+## les pixels : dessiné dans l'échelle du plateau, il serait rendu à une taille puis rétréci, donc flou.
+func _text(font: Font, center: Vector2, text: String, fs: int, col: Color, outline := false) -> void:
+	var xf := _xf()
+	var k := xf.x.x
+	var sfs := maxi(1, roundi(fs * k))
+	var c := xf * center
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
+	var pos := Vector2(roundf(c.x - w * 0.5), roundf(c.y + sfs * 0.35))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	if outline:
+		draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, maxi(1, roundi(6.0 * k)), Color(0.12, 0.06, 0.01, 0.8))
+	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, col)
+	draw_set_transform_matrix(xf)
 
 
 func _ring(c: Vector2, r: float, col: Color, width: float, dashed: bool) -> void:
@@ -560,7 +576,7 @@ func _draw() -> void:
 		var tip := _rot(Vector2(150, 150), q)
 		var dir := (Vector2(500, 500) - tip).normalized()
 		var perp := Vector2(-dir.y, dir.x)
-		draw_colored_polygon(PackedVector2Array([tip + dir * 38.0, tip + dir * 24.0 + perp * 7.0, tip + dir * 24.0 - perp * 7.0]), INK)
+		_poly(PackedVector2Array([tip + dir * 38.0, tip + dir * 24.0 + perp * 7.0, tip + dir * 24.0 - perp * 7.0]), INK)
 
 	# Cases de la piste
 	for i in D.TRACK:
@@ -599,7 +615,7 @@ func _draw() -> void:
 		var ap := _rot(BASE_ARROW, q2)
 		var ad := (_rot(Vector2(1, 0), q2) - _rot(Vector2.ZERO, q2)).normalized()
 		var pp := Vector2(-ad.y, ad.x)
-		draw_colored_polygon(PackedVector2Array([ap + ad * 12.0, ap - ad * 9.0 + pp * 11.0, ap - ad * 9.0 - pp * 11.0]), INK)
+		_poly(PackedVector2Array([ap + ad * 12.0, ap - ad * 9.0 + pp * 11.0, ap - ad * 9.0 - pp * 11.0]), INK)
 
 	# Étiquettes des joueurs
 	for s in D.SEATS:
@@ -763,14 +779,18 @@ static func _qbez(a: Vector2, b: Vector2, e: Vector2, t: float) -> Vector2:
 
 ## Pion protégé (il vient de sortir) : petit écu blanc bordé, au cœur de la couleur du joueur.
 func _draw_shield(c: Vector2, seat: int, f: float) -> void:
-	draw_colored_polygon(_shield_points(c + Vector2(1.5, 2.5), 22.0, 26.0), Color(0, 0, 0, 0.3 * f))
-	draw_colored_polygon(_shield_points(c, 22.0, 26.0), Color(0.16, 0.1, 0.04, f))
-	draw_colored_polygon(_shield_points(c, 17.0, 21.0), Color(1, 0.98, 0.93, f))
-	draw_colored_polygon(_shield_points(c + Vector2(0, 0.5), 10.0, 13.0), Color(D.SEAT_MAIN[seat], f))
+	_poly(_shield_points(c + Vector2(1.5, 2.5), 22.0, 26.0), Color(0, 0, 0, 0.3 * f))
+	_poly(_shield_points(c, 22.0, 26.0), Color(0.16, 0.1, 0.04, f))
+	_poly(_shield_points(c, 17.0, 21.0), Color(1, 0.98, 0.93, f))
+	_poly(_shield_points(c + Vector2(0, 0.5), 10.0, 13.0), Color(D.SEAT_MAIN[seat], f))
 
 
 func _text_outline(font: Font, center: Vector2, text: String, fs: int, col: Color) -> void:
-	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var pos := Vector2(center.x - w * 0.5, center.y + fs * 0.35)
-	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(0.12, 0.06, 0.01, 0.8))
-	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	_text(font, center, text, fs, col, true)
+
+## Polygone plein au contour lissé (draw_colored_polygon seul laisse des bords en escalier).
+func _poly(pts: PackedVector2Array, col: Color) -> void:
+	draw_colored_polygon(pts, col)
+	var loop := pts.duplicate()
+	loop.append(pts[0])
+	draw_polyline(loop, col, 1.0, true)
