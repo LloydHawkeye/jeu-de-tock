@@ -14,6 +14,7 @@ extends Control
 const D = preload("res://scripts/tock_data.gd")
 const BoardView = preload("res://scripts/board_view.gd")
 const CardView = preload("res://scripts/card_view.gd")
+const SoundFx = preload("res://scripts/sound.gd")
 
 const CONFIG_PATH := "user://tock.cfg"
 const DEFAULT_SERVER := "ws://localhost:3000/ws"
@@ -54,6 +55,7 @@ var pending_since := 0
 var server_info := {"publicUrl": null, "lanUrls": []}
 var want_tunnel := true
 var fullscreen := false
+var sound_on := true
 
 # --- test automatique
 var autotest := false
@@ -97,6 +99,8 @@ var invite_godot: LineEdit
 var invite_hint: Label
 var invite_tunnel_btn: Button
 var fullscreen_btns: Array = []
+var sound_btns: Array = []
+var sound: Node
 var btn_start: Button
 var lobby_chat: RichTextLabel
 var game_code: Label
@@ -125,6 +129,9 @@ func _ready() -> void:
 	_load_config()
 	_parse_args()
 	theme = _make_theme()
+	sound = SoundFx.new()
+	sound.enabled = sound_on
+	add_child(sound)
 	_build_ui()
 	Net.connected.connect(_on_connected)
 	Net.disconnected.connect(_on_disconnected)
@@ -187,6 +194,7 @@ func _load_config() -> void:
 		server_url = str(cfg.get_value("tock", "server", DEFAULT_SERVER))
 		want_tunnel = bool(cfg.get_value("tock", "tunnel", true))
 		fullscreen = bool(cfg.get_value("tock", "fullscreen", false))
+		sound_on = bool(cfg.get_value("tock", "sound", true))
 	if client_id == "":
 		client_id = _random_id()
 
@@ -200,6 +208,7 @@ func _save_config() -> void:
 	cfg.set_value("tock", "server", server_url)
 	cfg.set_value("tock", "tunnel", want_tunnel)
 	cfg.set_value("tock", "fullscreen", fullscreen)
+	cfg.set_value("tock", "sound", sound_on)
 	cfg.save(CONFIG_PATH)
 
 
@@ -505,6 +514,26 @@ func _fullscreen_button() -> Button:
 	return b
 
 
+func _sound_button() -> Button:
+	var b := _button("", _toggle_sound)
+	sound_btns.append(b)
+	_render_sound_btns()
+	return b
+
+
+func _toggle_sound() -> void:
+	sound_on = not sound_on
+	sound.enabled = sound_on
+	_save_config()
+	_render_sound_btns()
+
+
+func _render_sound_btns() -> void:
+	for b in sound_btns:
+		b.text = "Son : activé" if sound_on else "Son : coupé"
+		b.tooltip_text = "Couper le son" if sound_on else "Remettre le son"
+
+
 func _build_lobby() -> Control:
 	var m := MarginContainer.new()
 	m.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -670,6 +699,7 @@ func _build_game() -> Control:
 	game_deal = _label("", 14, D.MUTED)
 	top.add_child(game_deal)
 	top.add_child(_spacer())
+	top.add_child(_sound_button())
 	top.add_child(_button("Règles", _show_rules))
 	top.add_child(_fullscreen_button())
 	top.add_child(_button("Quitter", _on_leave_game))
@@ -683,6 +713,7 @@ func _build_game() -> Control:
 	board.pawn_clicked.connect(_on_pawn_clicked)
 	board.target_clicked.connect(_on_target_clicked)
 	board.hover_changed.connect(_on_board_hover)
+	board.sfx.connect(func(sound_name: String): sound.play(sound_name))
 	mid.add_child(board)
 	var side_box := VBoxContainer.new()
 	side_box.custom_minimum_size = Vector2(300, 0)
@@ -1021,6 +1052,7 @@ func _after_state(prev: Dictionary) -> void:
 		got = "%s t'a donné : %s" % [_seat_name(D.partner_of(seat)), D.card_name(str(me["received"]))]
 	if my_turn_now and not my_turn_before:
 		board.show_banner("À toi de jouer !", got)
+		sound.play("turn")
 		DisplayServer.window_request_attention()
 	elif got != "":
 		board.show_banner("Carte reçue", got)
@@ -1030,6 +1062,9 @@ func _after_state(prev: Dictionary) -> void:
 			if ev.get("type") == "draw" and _int(ev.get("seat")) == seat:
 				var drawn_name := D.card_name(str(me["drawn"])) if me.get("drawn") != null else "paquet vide"
 				board.show_banner("Joker : tu pioches", "%s · rejoue tout de suite ou plus tard" % drawn_name)
+				sound.play("turn")
+	if game.get("phase") == "over" and not prev.is_empty() and prev.get("phase") != "over":
+		sound.play("win")
 
 
 # ============================================================================ utilitaires
@@ -1378,6 +1413,10 @@ func _render() -> void:
 	if not room.is_empty():
 		target = "lobby" if room.get("status") == "lobby" else "game"
 	_show_screen(target)
+	# La fenêtre de fin de partie est posée au-dessus de tous les écrans : hors de la partie (retour au salon,
+	# partie quittée), elle doit disparaître avec elle.
+	if target != "game":
+		win_overlay.visible = false
 	match target:
 		"home":
 			_render_conn()
@@ -1496,11 +1535,11 @@ func _render_lobby() -> void:
 	# Règles de la table : contrôles créés une fois (les recréer à chaque message fermerait les menus ouverts).
 	var o: Dictionary = room.get("options", {})
 	var eats: bool = o.get("sevenEatsTeam", true)
-	var blocked := str(o.get("blockedHand", "one"))
-	var classic := str(o.get("dealMode", "five")) == "classic"
+	var one_card := str(o.get("blockedHand", "all")) == "one"
+	var five := str(o.get("dealMode", "classic")) == "five"
 	opt_eats.set_pressed_no_signal(eats)
-	opt_blocked.select(1 if blocked == "all" else 0)
-	opt_deal.select(1 if classic else 0)
+	opt_blocked.select(0 if one_card else 1)
+	opt_deal.select(0 if five else 1)
 	opt_jokers.set_pressed_no_signal(bool(o.get("jokers", false)))
 	for c in [opt_eats, opt_blocked, opt_deal, opt_jokers]:
 		c.disabled = not host
@@ -2095,7 +2134,8 @@ func _tour_lobby() -> void:
 	for st in ["normal", "hover", "pressed", "hover_pressed"]:
 		var sb := opt_eats.get_theme_stylebox(st)
 		print("[autotest] case à cocher, style %s : %s" % [st, sb.get_class() + (" " + str((sb as StyleBoxFlat).bg_color) if sb is StyleBoxFlat else "")])
-	Net.send_msg({"t": "options", "options": {"dealMode": "classic"}})
+	var o: Dictionary = room.get("options", {})
+	print("[autotest] règles par défaut : donnes %s, joueur bloqué %s" % [o.get("dealMode"), o.get("blockedHand")])
 	await get_tree().create_timer(0.4).timeout
 
 
@@ -2233,6 +2273,21 @@ func _tour_joker() -> void:
 	print("[autotest] après un joker : %s" % ", ".join(PackedStringArray(ks)))
 	await get_tree().create_timer(0.7).timeout
 	await _tour_shot("20-joker-rejouer")
+	await _tour_end()
+
+
+## Visite : partie gagnée, puis retour au salon. La fenêtre de fin de partie ne doit pas rester par-dessus le salon.
+func _tour_end() -> void:
+	game["phase"] = "over"
+	game["winner"] = D.team_of(maxi(_seat(), 0))
+	game["replay"] = false
+	win_closed_for = ""
+	_render()
+	await _tour_shot("21-fin-de-partie")
+	room["status"] = "lobby"
+	_render()
+	print("[autotest] retour au salon : fenêtre de fin de partie %s" % ("encore affichée" if win_overlay.visible else "fermée"))
+	await _tour_shot("22-retour-au-salon")
 
 
 ## Visite : amène la vraie souris sur un point du plateau (et clique), comme un joueur.

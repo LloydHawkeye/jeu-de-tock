@@ -14,7 +14,7 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Le même proto
 | `sit` | `seat` (0 à 3) | Prend une place libre (dans le salon) ou la place d'un bot (en cours de partie). |
 | `add_bot` / `clear_seat` | `seat` | Hôte, dans le salon : ajoute un bot (niveau moyen) ou libère une place. |
 | `bot_level` | `seat`, `level: 'facile'\|'moyen'\|'fort'` | Hôte, dans le salon : niveau du bot de cette place. |
-| `options` | `options: {blockedHand: 'one'\|'all', sevenEatsTeam: bool, dealMode: 'classic'\|'five', jokers: bool}` | Hôte, dans le salon. `blockedHand: 'all'` : un joueur bloqué défausse toute sa main seulement s'il ne peut plus jouer de la donne (aucun pion sur la piste), sinon une carte. `dealMode: 'five'` (défaut) : toujours 5 cartes (donnes 5, 5 puis 3) ; `'classic'` : 5, 4, 4. `jokers: true` : 2 jokers en plus dans le paquet (non par défaut). |
+| `options` | `options: {blockedHand: 'one'\|'all', sevenEatsTeam: bool, dealMode: 'classic'\|'five', jokers: bool}` | Hôte, dans le salon. `blockedHand: 'all'` (défaut) : un joueur bloqué défausse toute sa main seulement s'il ne peut plus jouer de la donne (aucun pion sur la piste), sinon une carte ; `'one'` : toujours une carte. `dealMode: 'classic'` (défaut) : 5, 4, 4 ; `'five'` : toujours 5 cartes (donnes 5, 5 puis 3). `jokers: true` : 2 jokers en plus dans le paquet (non par défaut). |
 | `start` | — | Hôte : lance la partie (les places vides deviennent des bots). Sert aussi pour la revanche. |
 | `to_lobby` | — | Hôte, partie terminée : retour au salon. |
 | `exchange` | `card` | Phase d'échange : carte donnée au partenaire. |
@@ -39,7 +39,7 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Le même proto
 ```jsonc
 {
   "code": "K7QX2", "status": "lobby" | "playing" | "finished",
-  "options": { "blockedHand": "one", "sevenEatsTeam": true, "dealMode": "five", "jokers": false },
+  "options": { "blockedHand": "all", "sevenEatsTeam": true, "dealMode": "classic", "jokers": false },
   "youAreHost": true, "yourSeat": 0,
   "seats": [ { "kind": "human" | "bot" | "empty", "name": "Ginette", "connected": true,
                "isYou": true, "isHost": true, "autopilot": false,

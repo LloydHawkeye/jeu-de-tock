@@ -224,7 +224,8 @@ test('le 7 ne franchit pas un pion protégé', () => {
 });
 
 test('le 7 doit être joué en entier, sinon il est injouable', () => {
-  const st = setup({ hands: [['7S'], [], [], []] });
+  // Défausse d'une seule carte, pour voir que c'est bien le 7 qui est injouable.
+  const st = setup({ hands: [['7S'], [], [], []], options: { blockedHand: 'one' } });
   place(st, 0, 0, HOME + 0); // ne peut faire que 3 pas au maximum
   assert.deepEqual(keys(st), ['discard|7S']);
 });
@@ -274,15 +275,17 @@ test('7 : le reste passe aux pions du partenaire quand on vient de tout rentrer'
   assert.equal(st.board.pawns[2][0], 46);
 });
 
-test('joueur bloqué : défausse une carte (défaut) ; toute la main (option) seulement s’il ne peut plus jouer de la donne', () => {
-  const st = setup({ hands: [['5S', '9H'], ['2C'], [], []] });
+test('joueur bloqué : toute la main (défaut) seulement s’il ne peut plus jouer de la donne ; une carte (option)', () => {
+  // Option « une carte » : il défausse une carte à chaque tour.
+  const st = setup({ hands: [['5S', '9H'], ['2C'], [], []], options: { blockedHand: 'one' } });
   assert.deepEqual(keys(st), ['discard|5S', 'discard|9H']);
   E.applyAction(st, 0, 'discard|9H');
   assert.deepEqual(st.hands[0], ['5S']);
   assert.equal(st.turn, 1);
 
-  // Aucun pion sur la piste et pas de quoi sortir : il ne jouera plus de la donne, il défausse tout.
-  const st2 = setup({ hands: [['5S', '9H'], ['2C'], [], []], options: { blockedHand: 'all' } });
+  // Par défaut : aucun pion sur la piste et pas de quoi sortir, il ne jouera plus de la donne, il défausse tout.
+  const st2 = setup({ hands: [['5S', '9H'], ['2C'], [], []] });
+  assert.equal(st2.options.blockedHand, 'all');
   assert.deepEqual(keys(st2), ['discard_all']);
   E.applyAction(st2, 0, 'discard_all');
   assert.deepEqual(st2.hands[0], []);
@@ -326,7 +329,10 @@ test('victoire quand les 8 pions de l’équipe sont rentrés', () => {
 });
 
 test('donnes 5-4-4 (règle classique), échange avec le partenaire et rotation du donneur', () => {
-  assert.equal(E.normalizeOptions({}).dealMode, 'five', 'toujours 5 cartes par défaut');
+  assert.equal(E.normalizeOptions({}).dealMode, 'classic', 'donnes 5-4-4 par défaut');
+  assert.deepEqual(E.normalizeOptions({}), { ...E.DEFAULT_OPTIONS }, 'options par défaut');
+  assert.equal(E.normalizeOptions({ dealMode: 'five', blockedHand: 'one' }).dealMode, 'five');
+  assert.equal(E.normalizeOptions({ dealMode: 'five', blockedHand: 'one' }).blockedHand, 'one');
   const st = E.createGame({ seed: 42, dealer: 0, options: { dealMode: 'classic' } });
   assert.deepEqual(
     st.hands.map((h) => h.length),

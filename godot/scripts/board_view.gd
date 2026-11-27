@@ -11,6 +11,8 @@ signal pawn_clicked(seat: int, idx: int)
 signal target_clicked(key: String)
 signal hover_changed(pawn_ref: String, target_key: String)
 signal animation_done
+## Effet sonore à jouer pendant l'animation d'un coup : "hop", "home", "capture" ou "swap".
+signal sfx(sound_name: String)
 
 const HOLE_R := 13.0
 const PAWN_R := 16.0
@@ -279,8 +281,11 @@ func play(events: Array, final_pawns: Array, final_fresh: Array) -> bool:
 				for p in path:
 					var to := pos_xy(s, i, int(p))
 					var dur := HOP_TIME * clampf(prev.distance_to(to) / 50.0, 1.0, 2.0)
-					_steps.append({"tracks": [{"s": s, "i": i, "to": to}], "dur": dur, "lift": 0.28})
+					_steps.append({"tracks": [{"s": s, "i": i, "to": to}], "dur": dur, "lift": 0.28, "sfx": "hop"})
 					prev = to
+				# Pion rentré : un petit carillon quand il se pose dans sa maison.
+				if not path.is_empty() and D.is_home(int(path[-1])):
+					_steps[-1]["end_sfx"] = "home"
 			var tracks := []
 			while k + 1 < events.size() and str(events[k + 1].get("type", "")) == "capture":
 				k += 1
@@ -289,7 +294,7 @@ func play(events: Array, final_pawns: Array, final_fresh: Array) -> bool:
 				var ci := int(c["pawn"][1])
 				tracks.append({"s": cs, "i": ci, "to": base_xy(cs, ci)})
 			if not tracks.is_empty():
-				_steps.append({"tracks": tracks, "dur": 0.44, "lift": 0.15, "puff": true})
+				_steps.append({"tracks": tracks, "dur": 0.44, "lift": 0.15, "puff": true, "sfx": "capture"})
 		elif t == "capture":
 			var cs2 := int(ev["pawn"][0])
 			var ci2 := int(ev["pawn"][1])
@@ -300,7 +305,7 @@ func play(events: Array, final_pawns: Array, final_fresh: Array) -> bool:
 			_steps.append({"tracks": [
 				{"s": int(a[0]), "i": int(a[1]), "to": pos_xy(int(a[0]), int(a[1]), int(ev["bFrom"]))},
 				{"s": int(b[0]), "i": int(b[1]), "to": pos_xy(int(b[0]), int(b[1]), int(ev["aFrom"]))},
-			], "dur": 0.54, "lift": 0.15})
+			], "dur": 0.54, "lift": 0.15, "sfx": "swap"})
 		k += 1
 	if _steps.is_empty():
 		set_pawns(final_pawns, final_fresh)
@@ -344,6 +349,8 @@ func _process(delta: float) -> void:
 				if st.get("puff", false):
 					_puffs.append({"p": _disp[tr["s"]][tr["i"]], "t": 0.0})
 			st["from"] = from
+			if st.has("sfx"):
+				sfx.emit(str(st["sfx"]))
 		_step_t += delta
 		var u := clampf(_step_t / float(st["dur"]), 0.0, 1.0)
 		var e := u * u * 2.0 if u < 0.5 else 1.0 - pow(-2.0 * u + 2.0, 2.0) / 2.0
@@ -356,6 +363,8 @@ func _process(delta: float) -> void:
 		if u >= 1.0:
 			for tr in st["tracks"]:
 				_lift[tr["s"]][tr["i"]] = 1.0
+			if st.has("end_sfx"):
+				sfx.emit(str(st["end_sfx"]))
 			_steps.pop_front()
 			_step_started = false
 			if _steps.is_empty():

@@ -52,12 +52,12 @@ export const POWERS = Object.freeze({
 });
 
 export const DEFAULT_OPTIONS = Object.freeze({
-  /** 'one' : un joueur bloqué défausse UNE carte ; 'all' : il défausse toute sa main. */
-  blockedHand: 'one',
+  /** 'all' : un joueur bloqué qui ne peut plus jouer de la donne défausse toute sa main ; 'one' : une carte. */
+  blockedHand: 'all',
   /** true : le 7 mange tous les pions sur son passage, y compris ceux de son équipe. */
   sevenEatsTeam: true,
   /** 'classic' : donnes de 5, 4, 4 cartes ; 'five' : toujours 5 cartes (la dernière donne du paquet en a moins). */
-  dealMode: 'five', // « toujours 5 cartes » (5, 5 puis 3) ; 'classic' : 5, 4, 4
+  dealMode: 'classic', // 5, 4, 4 ; 'five' : « toujours 5 cartes » (5, 5 puis 3)
   /** true : 2 jokers en plus dans le paquet (sortir ou avancer de 18, puis piocher et rejouer). */
   jokers: false,
 });
@@ -87,9 +87,9 @@ const ref = (s, i) => `${s}.${i}`;
 
 export function normalizeOptions(o = {}) {
   return {
-    blockedHand: o && o.blockedHand === 'all' ? 'all' : 'one',
+    blockedHand: o && o.blockedHand === 'one' ? 'one' : 'all',
     sevenEatsTeam: !(o && o.sevenEatsTeam === false),
-    dealMode: o && o.dealMode === 'classic' ? 'classic' : 'five',
+    dealMode: o && o.dealMode === 'five' ? 'five' : 'classic',
     jokers: !!(o && o.jokers === true),
   };
 }

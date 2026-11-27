@@ -83,9 +83,9 @@ static func normalize_options(o) -> Dictionary:
 	var eats = d.get("sevenEatsTeam", true)
 	var jokers = d.get("jokers", false)
 	return {
-		"blockedHand": "all" if str(d.get("blockedHand", "")) == "all" else "one",
+		"blockedHand": "one" if str(d.get("blockedHand", "")) == "one" else "all",
 		"sevenEatsTeam": not (eats is bool and eats == false),
-		"dealMode": "classic" if str(d.get("dealMode", "")) == "classic" else "five",
+		"dealMode": "five" if str(d.get("dealMode", "")) == "five" else "classic",
 		"jokers": jokers is bool and jokers == true,
 	}
 

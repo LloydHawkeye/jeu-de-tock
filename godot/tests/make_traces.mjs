@@ -87,12 +87,16 @@ const LEVELS = ['fort', 'moyen', 'facile'];
 
 const games = [];
 for (let g = 0; g < GAMES; g++) {
-  const options = {
-    blockedHand: g & 2 ? 'all' : 'one',
-    sevenEatsTeam: !(g & 4),
-    dealMode: g & 8 ? 'five' : 'classic',
-    jokers: g % 3 === 2, // une partie sur trois avec les 2 jokers (pioche, rejouer tout de suite ou plus tard)
-  };
+  // Une partie sur huit garde les règles de la table par défaut : les deux moteurs doivent avoir les mêmes.
+  const options =
+    g % 8 === 7
+      ? {}
+      : {
+          blockedHand: g & 2 ? 'all' : 'one',
+          sevenEatsTeam: !(g & 4),
+          dealMode: g & 8 ? 'five' : 'classic',
+          jokers: g % 3 === 2, // une partie sur trois avec les 2 jokers (pioche, rejouer tout de suite ou plus tard)
+        };
   const seed = 1000 + g * 7919;
   const dealer = g % 4;
   const pick = rng(seed ^ 0x5bd1e995);

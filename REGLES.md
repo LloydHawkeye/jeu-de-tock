@@ -18,8 +18,8 @@ Ces règles sont celles appliquées par le serveur (`server/src/engine.js`). Les
 
 ## Distribution et échange
 
-- Chaque donne fait **5 cartes** ; la dernière donne du paquet n'en fait que **3** (les 12 cartes restantes), puis on rebat le paquet de 52. Le donneur change à chaque donne.
-  🔧 Option de la table « classique » : le cycle **5 cartes, puis 4, puis 4**, qui épuise exactement le paquet.
+- Les donnes suivent le cycle classique **5 cartes, puis 4, puis 4**, qui épuise exactement le paquet de 52 ; on le rebat alors. Le donneur change à chaque donne.
+  🔧 Option de la table « toujours 5 » : chaque donne fait **5 cartes** ; la dernière donne du paquet n'en fait que **3** (les 12 cartes restantes).
 - Au début de chaque donne, chaque joueur **donne une carte face cachée à son partenaire**.
 - Le joueur à gauche du donneur commence ; on joue dans le sens des aiguilles d'une montre.
 
@@ -27,7 +27,8 @@ Ces règles sont celles appliquées par le serveur (`server/src/engine.js`). Les
 
 - On joue **une carte** et on applique son pouvoir.
 - Si au moins une carte est jouable, **on doit jouer**.
-- Si aucune carte n'est jouable, on **défausse une carte** de son choix. 🔧 Option de la table : un joueur qui n'a **aucun pion en jeu** (aucun pion sur la piste, et personne pour lui en sortir un) ne pourrait plus jouer de la donne : il défausse alors **toute sa main**. Un joueur seulement gêné un moment par un pion, ou qui joue les pions de son partenaire en fin de partie, ne défausse toujours qu'une carte.
+- Si aucune carte n'est jouable, on **défausse une carte** de son choix. Mais un joueur qui n'a **aucun pion en jeu** (aucun pion sur la piste, et personne pour lui en sortir un) ne pourrait plus jouer de la donne : il défausse alors **toute sa main** d'un coup. Un joueur seulement gêné un moment par un pion, ou qui joue les pions de son partenaire en fin de partie, ne défausse toujours qu'une carte.
+  🔧 Option de la table « une carte » : même sans pion en jeu, on défausse une seule carte par tour.
 - Quand plus personne n'a de cartes, on passe à la donne suivante.
 
 ## Les cartes (ce qui est écrit dessus)
@@ -57,7 +58,7 @@ Le Roi sort un pion ou avance de 13 comme un déplacement normal. Il saute les a
 
 ### Les jokers (option de la table) 🔧
 
-- Le paquet compte **54 cartes** : les 52 habituelles et 2 jokers. Les donnes distribuent toujours 52 cartes par paquet (5, 5, 3 ou 5, 4, 4). Les 2 cartes qui restent dans le paquet servent aux pioches des jokers, donc un joker a toujours une carte à piocher.
+- Le paquet compte **54 cartes** : les 52 habituelles et 2 jokers. Les donnes distribuent toujours 52 cartes par paquet (5, 4, 4 ou 5, 5, 3). Les 2 cartes qui restent dans le paquet servent aux pioches des jokers, donc un joker a toujours une carte à piocher.
 - Un joker permet de **sortir un pion** ou d'**avancer de 18 cases**, comme un déplacement normal : il saute les pions, mange sur sa case d'arrivée, peut entrer dans la maison au compte exact.
 - Dans les deux cas, le joueur **pioche ensuite une carte** du paquet en cours. Il peut alors **rejouer tout de suite**, avec n'importe quelle carte de sa main, ou **garder ses cartes pour plus tard** (bouton « Rejouer plus tard »). Rejouer n'est jamais obligatoire, et on ne défausse rien à ce moment-là.
 - Un joueur qui garde sa carte en a une de plus que les autres. En fin de donne, quand les autres n'ont plus de cartes, il continue à jouer seul jusqu'à avoir tout joué.
@@ -92,4 +93,4 @@ La partie s'arrête dès qu'une équipe a ses 8 pions dans ses maisons, même au
 
 ### Sources et choix
 
-Les règles de base (cartes, échange entre partenaires, protection de la case départ, compte exact pour rentrer, partenaire qu'on peut manger) suivent les règles courantes du Tock / Toc. Les donnes classiques font 5-4-4 cartes ; à la demande des joueurs, la table distribue par défaut toujours 5 cartes. La géométrie (pieu en case 16, départ en case 18) suit les plateaux classiques. La règle du 7 qui mange tout, à la place du Roi, est la variante demandée.
+Les règles de base (cartes, échange entre partenaires, protection de la case départ, compte exact pour rentrer, partenaire qu'on peut manger) suivent les règles courantes du Tock / Toc. Les donnes font 5-4-4 cartes, comme dans les règles classiques ; l'option « toujours 5 » distribue 5 cartes à chaque donne. La géométrie (pieu en case 16, départ en case 18) suit les plateaux classiques. La règle du 7 qui mange tout, à la place du Roi, est la variante demandée.

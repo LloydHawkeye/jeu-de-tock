@@ -98,6 +98,9 @@ export async function playFullOnlineGame(t, base) {
   alice.send({ t: 'create', name: 'Alice' });
   const created = await alice.waitFor((m) => m.t === 'state');
   const code = created.room.code;
+  // Règles de la table par défaut : donnes 5-4-4, et un joueur qui ne peut plus jouer défausse toute sa main.
+  assert.equal(created.room.options.dealMode, 'classic');
+  assert.equal(created.room.options.blockedHand, 'all');
   assert.match(code, /^[A-Z0-9]{5}$/);
   assert.equal(created.room.yourSeat, 0);
   assert.equal(created.room.youAreHost, true);
@@ -125,9 +128,11 @@ export async function playFullOnlineGame(t, base) {
   // Seul l'hôte lance la partie ; les places vides sont prises par des bots.
   bob.send({ t: 'start' });
   await bob.waitFor((m) => m.t === 'error');
-  // Règles de la table : défausse de toute la main, et la variante avec 2 jokers (pioche, rejouer ou passer).
-  alice.send({ t: 'options', options: { blockedHand: 'all', jokers: true } });
-  await alice.waitFor((m) => m.t === 'state' && m.room.options.blockedHand === 'all' && m.room.options.jokers === true);
+  // Règles de la table : la variante avec 2 jokers (pioche, rejouer ou passer) ; le reste ne change pas.
+  alice.send({ t: 'options', options: { jokers: true } });
+  const withJokers = await alice.waitFor((m) => m.t === 'state' && m.room.options.jokers === true);
+  assert.equal(withJokers.room.options.blockedHand, 'all');
+  assert.equal(withJokers.room.options.dealMode, 'classic');
   alice.autoplay = bob.autoplay = true;
   alice.send({ t: 'start' });
   const started = await alice.waitFor((m) => m.t === 'state' && m.room.status === 'playing');

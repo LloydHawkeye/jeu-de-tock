@@ -47,9 +47,9 @@ const CARD_POWERS := {
 
 const RULES_BBCODE := """[b]But :[/b] être la première équipe à rentrer ses [b]8 pions[/b] (les siens et ceux du partenaire). Partenaires face à face : [b]Rouge & Jaune[/b] contre [b]Bleu & Vert[/b].
 
-[b]Donnes :[/b] 5 cartes à chaque donne ; la dernière donne du paquet n'en a que 3 (les cartes restantes), puis le paquet de 52 est rebattu. Règle de table « classique » : 5, puis 4, puis 4. Au début de chaque donne, chacun donne [b]une carte face cachée à son partenaire[/b].
+[b]Donnes :[/b] 5 cartes, puis 4, puis 4 : le paquet de 52 est alors épuisé, et rebattu. Le donneur change à chaque donne. Règle de table « toujours 5 » : 5 cartes à chaque donne, la dernière donne du paquet n'en a que 3 (les cartes restantes). Au début de chaque donne, chacun donne [b]une carte face cachée à son partenaire[/b].
 
-[b]Tour :[/b] on joue une carte et on applique son pouvoir. Si une carte est jouable, on doit jouer. Sinon on défausse une carte. Règle de table « toute la main » : un joueur qui n'a aucun pion en jeu (il ne pourrait plus jouer de la donne) défausse toute sa main.
+[b]Tour :[/b] on joue une carte et on applique son pouvoir. Si une carte est jouable, on doit jouer. Sinon on défausse une carte ; et un joueur qui n'a aucun pion en jeu (il ne pourrait plus jouer de la donne) défausse toute sa main d'un coup. Règle de table « une carte » : il ne défausse qu'une carte par tour.
 
 [b]As[/b] : sortir un pion [i]ou[/i] avancer de 1
 [b]Roi[/b] : sortir un pion [i]ou[/i] avancer de 13 (mange seulement à l'arrivée)

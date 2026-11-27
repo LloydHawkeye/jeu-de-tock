@@ -497,18 +497,18 @@ function renderLobby() {
        <div class="opt-group"><b>Si aucune carte n'est jouable, le joueur défausse…</b>
          <div class="choices">
            <label><input type="radio" name="opt-blocked" value="one" ${o.blockedHand === 'one' ? 'checked' : ''}> une carte</label>
-           <label title="Seulement quand il n'a aucun pion sur la piste : il ne pourrait plus jouer de la donne. Gêné un moment par un pion, il ne défausse qu'une carte."><input type="radio" name="opt-blocked" value="all" ${o.blockedHand === 'all' ? 'checked' : ''}> toute sa main, s'il n'a aucun pion en jeu</label>
+           <label title="Seulement quand il n'a aucun pion sur la piste : il ne pourrait plus jouer de la donne. Gêné un moment par un pion, il ne défausse qu'une carte."><input type="radio" name="opt-blocked" value="all" ${o.blockedHand !== 'one' ? 'checked' : ''}> toute sa main, s'il n'a aucun pion en jeu</label>
          </div></div>
        <div class="opt-group"><b>Distribution des cartes</b>
          <div class="choices">
-           <label><input type="radio" name="opt-deal" value="five" ${o.dealMode !== 'classic' ? 'checked' : ''}> toujours 5 (la dernière donne du paquet en a 3)</label>
-           <label><input type="radio" name="opt-deal" value="classic" ${o.dealMode === 'classic' ? 'checked' : ''}> 5, puis 4, puis 4 (classique)</label>
+           <label><input type="radio" name="opt-deal" value="five" ${o.dealMode === 'five' ? 'checked' : ''}> toujours 5 (la dernière donne du paquet en a 3)</label>
+           <label><input type="radio" name="opt-deal" value="classic" ${o.dealMode !== 'five' ? 'checked' : ''}> 5, puis 4, puis 4 (classique)</label>
          </div></div>
        <label class="opt"><input type="checkbox" id="opt-jokers" ${o.jokers ? 'checked' : ''}>
          <span><b>Jouer avec 2 jokers</b><small>Joker : sortir un pion ou avancer de 18, puis piocher une carte et rejouer tout de suite ou plus tard.</small></span></label>`
     : `<div class="opt"><span><b>Le 7 ${o.sevenEatsTeam ? 'mange tous les pions, même ceux de ton équipe' : 'ne mange que les adversaires'}</b></span></div>
-       <div class="opt"><span><b>Joueur bloqué : il défausse ${o.blockedHand === 'all' ? "toute sa main s'il n'a aucun pion en jeu, sinon une carte" : 'une carte'}</b></span></div>
-       <div class="opt"><span><b>Distribution : ${o.dealMode === 'classic' ? '5, puis 4, puis 4 cartes' : 'toujours 5 cartes'}</b></span></div>
+       <div class="opt"><span><b>Joueur bloqué : il défausse ${o.blockedHand !== 'one' ? "toute sa main s'il n'a aucun pion en jeu, sinon une carte" : 'une carte'}</b></span></div>
+       <div class="opt"><span><b>Distribution : ${o.dealMode !== 'five' ? '5, puis 4, puis 4 cartes' : 'toujours 5 cartes'}</b></span></div>
        <div class="opt"><span><b>${o.jokers ? 'Avec 2 jokers (sortir ou avancer de 18, puis piocher et rejouer)' : 'Sans jokers'}</b></span></div>`;
 
   const free = room.seats.filter((s) => s.kind === 'empty').length;
@@ -538,8 +538,8 @@ $('#lobby-options').addEventListener('change', () => {
     t: 'options',
     options: {
       sevenEatsTeam: seven ? seven.checked : true,
-      blockedHand: blocked ? blocked.value : 'one',
-      dealMode: deal ? deal.value : 'five',
+      blockedHand: blocked ? blocked.value : 'all',
+      dealMode: deal ? deal.value : 'classic',
       jokers: jokers ? jokers.checked : false,
     },
   });
@@ -718,9 +718,9 @@ function renderPrompt() {
     mine = true;
     const acts = me.actions;
     if (g.seven) {
-      html = `7 en cours : il reste <b>${g.seven.remaining}</b> pas à répartir. Choisis un pion${ui.selectedPawn ? ', puis sa case d’arrivée' : ''}.`;
-      if (ui.selectedPawn)
-        acts.filter((a) => a.type === 'seven' && refStr(a.pawn) === ui.selectedPawn).forEach((a) => add(button(a.label, () => act(a))));
+      html = ui.selectedPawn
+        ? `Reste <b>${g.seven.remaining}</b> pas : clique sur la case d’arrivée (le chiffre = nombre de pas).`
+        : `7 en cours : il reste <b>${g.seven.remaining}</b> pas à répartir. Clique sur un pion.`;
       const cancel = acts.find((a) => a.type === 'seven_cancel');
       if (cancel) add(button('Annuler le 7', () => act(cancel), 'ghost'));
     } else if (g.replay && !ui.selectedCard) {
@@ -742,16 +742,11 @@ function renderPrompt() {
       const card = ui.selectedCard;
       if (ui.selectedPawn) {
         const sel = pawnChoices(ch, ui.selectedPawn);
-        if (sel[0]?.type === 'swap') {
-          html = 'Valet : clique sur le pion à échanger.';
-          sel.forEach((a) => add(button(`↔ ${SEAT_COLORS[a.with[0]].name}`, () => act(a))));
-        } else {
-          if (sel[0]?.type === 'enter') html = `${cardName(card)} : clique sur ta case départ pour sortir un pion.`;
-          else if (rankOf(card) === '7') html = '7 : combien de pas pour ce pion ? (ou clique sur la case d’arrivée)';
-          else if (sel.length > 1) html = `${cardName(card)} : entrer dans la maison, ou passer devant et continuer sur la piste ?`;
-          else html = `${cardName(card)} : clique sur la case d’arrivée pour jouer ce pion (ou choisis-en un autre).`;
-          sel.forEach((a) => add(button(a.label, () => act(a))));
-        }
+        if (sel[0]?.type === 'swap') html = 'Valet : clique sur le pion à échanger (cerclé de bleu).';
+        else if (sel[0]?.type === 'enter') html = `${cardName(card)} : clique sur ta case départ pour sortir un pion.`;
+        else if (rankOf(card) === '7') html = '7 : clique sur la case d’arrivée (le chiffre = nombre de pas).';
+        else if (sel.length > 1) html = `${cardName(card)} : clique sur la case d’arrivée (entrer dans la maison, ou passer devant et continuer).`;
+        else html = `${cardName(card)} : clique sur la case d’arrivée pour jouer ce pion (ou choisis-en un autre).`;
       } else if (rankOf(card) === 'J') html = `${cardName(card)} : choisis un de tes pions à échanger.`;
       else if (rankOf(card) === '7') html = `${cardName(card)} : choisis le premier pion à avancer (le 7 se répartit).`;
       else html = `${cardName(card)} — ${powerText(card)} : clique sur un pion en surbrillance.`;
