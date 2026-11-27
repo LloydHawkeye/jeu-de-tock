@@ -2156,6 +2156,7 @@ func _on_card_image(result: int, code: int, _headers: PackedStringArray, body: P
 	if err != OK:
 		push_warning("Image de carte illisible : %s (erreur %d)" % [fname, err])
 		return
+	img.generate_mipmaps()
 	card_textures[key] = ImageTexture.create_from_image(img)
 	if autotest:
 		print("[autotest] image de carte chargée depuis le serveur : %s -> %s" % [fname, key])

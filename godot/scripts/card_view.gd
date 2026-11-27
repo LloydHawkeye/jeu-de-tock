@@ -24,6 +24,8 @@ const BASE_SIZE := Vector2(96, 134) # taille d'une carte de la main à ×1
 
 
 func _init() -> void:
+	# Image de carte réduite à la taille de la carte : les mipmaps évitent le crénelage.
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	custom_minimum_size = BASE_SIZE
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_entered.connect(_on_enter)
