@@ -22,10 +22,15 @@ var _hover := false
 
 const BASE_SIZE := Vector2(96, 134) # taille d'une carte de la main à ×1
 
+## Images de cartes réduites à leur taille exacte à l'écran (voir _draw_image), partagées par toutes les
+## cartes : image d'origine par texture, et images réduites par texture et par taille.
+static var _sources := {}
+static var _fitted := {}
+
 
 func _init() -> void:
-	# Image de carte réduite à la taille de la carte : les mipmaps évitent le crénelage.
-	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	# Les images sont déjà à la bonne taille (_draw_image) : pas de mipmaps, qui rendraient flou.
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	custom_minimum_size = BASE_SIZE
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_entered.connect(_on_enter)
@@ -93,7 +98,7 @@ func _draw() -> void:
 	if card_id == "":
 		return
 	if texture != null:
-		draw_texture_rect(texture, rect, false)
+		_draw_image(rect)
 	else:
 		_draw_face(rect)
 	if dimmed or given:
@@ -114,6 +119,44 @@ func _draw() -> void:
 		var br2 := Rect2(rect.position.x + w * 0.05, rect.position.y - fs2 * 1.7, bw2, fs2 * 1.5)
 		draw_style_box(_box(D.GOLD_LIGHT, fs2), br2)
 		draw_string(font2, Vector2(br2.position.x, br2.position.y + fs2 * 1.12), badge_text, HORIZONTAL_ALIGNMENT_CENTER, bw2, fs2, Color("#3a2a00"))
+
+
+## Image de la carte, nette à toutes les tailles. Réduite par la carte graphique, elle serait floue
+## (mipmaps : plus ou moins selon la taille) ou crénelée (sans mipmaps). Elle est donc réduite une fois pour
+## toutes à sa taille exacte en pixels d'écran (filtre Lanczos), puis posée pile sur les pixels.
+func _draw_image(rect: Rect2) -> void:
+	var xf := get_viewport().get_final_transform() * get_global_transform_with_canvas()
+	var k := xf.get_scale()
+	if not is_zero_approx(xf.x.y) or not is_zero_approx(xf.y.x) or k.x <= 0.0 or k.y <= 0.0:
+		draw_texture_rect(texture, rect, false) # carte tournée : pas de calage sur les pixels possible
+		return
+	var px := Vector2i((rect.size * k).round()).maxi(1)
+	var pos := xf.affine_inverse() * (xf * rect.position).round()
+	draw_texture_rect(_fitted_texture(px), Rect2(pos, Vector2(px) / k), false)
+
+
+func _fitted_texture(px: Vector2i) -> Texture2D:
+	var id := texture.get_instance_id()
+	var key := "%d:%d:%d" % [id, px.x, px.y]
+	if _fitted.has(key):
+		return _fitted[key]
+	var src: Image = _sources.get(id)
+	if src == null:
+		src = texture.get_image()
+		if src == null:
+			return texture
+		if src.is_compressed():
+			src.decompress()
+		src.clear_mipmaps()
+		_sources[id] = src
+	var img := Image.new()
+	img.copy_from(src)
+	img.resize(px.x, px.y, Image.INTERPOLATE_LANCZOS)
+	if _fitted.size() > 200: # tailles devenues inutiles (fenêtre redimensionnée, autre réglage)
+		_fitted.clear()
+	var tex := ImageTexture.create_from_image(img)
+	_fitted[key] = tex
+	return tex
 
 
 ## Police pour le texte tourné (bandeau penché, coin retourné). Le calage des lettres sur les pixels et le

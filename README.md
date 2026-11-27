@@ -30,6 +30,8 @@ Il faut [cloudflared](https://developers.cloudflare.com/cloudflare-one/connectio
 
 **Son** : les deux versions ont les mêmes petits effets sonores (à toi de jouer, pas des pions, pion mangé, échange, pion rentré, victoire), fabriqués par le jeu sans fichier audio. Bouton 🔊 en haut de la partie sur le web, « Son : activé / coupé » dans Godot (le choix est retenu).
 
+**Taille des cartes** : petites, moyennes (par défaut) ou grandes, pour la main. Bouton 🃏 en haut de la partie sur le web, « Cartes : … » dans Godot (le choix est retenu). La taille suit aussi la hauteur de l'écran.
+
 ### Le jeu Godot en un seul fichier (Tock.exe)
 
 Pour jouer sans l'éditeur, ou donner le jeu à des amis : dans Godot, **Projet > Exporter…**, préréglage **« Windows Desktop »**, puis **Exporter le projet**. On obtient `build/Tock.exe` : **ce fichier seul suffit**, il contient le jeu et le client web (le module `godot/addons/tock_export` l'y ajoute à chaque export). La même chose en ligne de commande :

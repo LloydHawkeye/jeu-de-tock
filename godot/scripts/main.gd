@@ -22,6 +22,11 @@ const IMAGE_EXT := ["png", "jpg", "jpeg", "webp", "svg"]
 const ALIASES := {"ROI": "K", "DAME": "Q", "VALET": "J", "AS": "A", "DOS": "BACK", "JOKER": "JK"}
 const BOT_LEVELS := ["facile", "moyen", "fort"]
 const BASE_SIZE := Vector2i(1280, 800) # taille de référence de l'interface (project.godot)
+const HAND_ZOOM := 1.3 # cartes de la main plus grandes que CardView.BASE_SIZE, pour bien se lire
+## Hauteur de la main (à ×1) : une carte (134) et la place de la soulever quand elle est choisie (16).
+const HAND_HEIGHT := 152.0
+## Tailles des cartes de la main au choix du joueur (bouton « Cartes : ... »).
+const CARD_SIZES := [[0.85, "petites"], [1.0, "moyennes"], [1.2, "grandes"]]
 
 # --- connexion et état reçu du serveur
 var client_id := ""
@@ -57,7 +62,9 @@ var server_info := {"publicUrl": null, "lanUrls": []}
 var want_tunnel := true
 var fullscreen := false
 var sound_on := true
-var card_scale := 1.0 # taille des cartes de la main (×1 pour un écran de 800 de haut, plus sur un écran plus haut)
+var card_size_btn: Button
+var card_size := 1 # taille des cartes de la main : indice dans CARD_SIZES
+var card_scale := HAND_ZOOM # taille des cartes de la main (×1,3 pour un écran de 800 de haut, plus sur un écran plus haut)
 
 # --- test automatique
 var autotest := false
@@ -181,13 +188,13 @@ func _fit_scale() -> void:
 		win.content_scale_size = target
 	# Hauteur de l'interface : celle de la fenêtre à ×1, sinon celle de 1280×800 étendue à la fenêtre.
 	var tall := float(target.y) if k >= 1.0 else maxf(BASE_SIZE.y, BASE_SIZE.x * s.y / maxf(s.x, 1.0))
-	# Les cartes de la main grandissent avec la hauteur pour rester lisibles (×1,33 en 1080p), dessinées à
+	# Les cartes de la main grandissent avec la hauteur pour rester lisibles (×1,3 en 800 de haut, ×1,75 en 1080p), dessinées à
 	# leur vraie taille : nettes.
-	var cs := clampf(tall / BASE_SIZE.y, 1.0, 2.0)
+	var cs := clampf(tall / BASE_SIZE.y, 1.0, 2.0) * HAND_ZOOM * float(CARD_SIZES[card_size][0])
 	if absf(cs - card_scale) > 0.005:
 		card_scale = cs
 		if hand_box != null:
-			hand_box.custom_minimum_size = Vector2(0, 162.0 * card_scale)
+			hand_box.custom_minimum_size = Vector2(0, HAND_HEIGHT * card_scale)
 			hand_box.add_theme_constant_override("separation", roundi(12.0 * card_scale))
 			if screen == "game":
 				_render_hand()
@@ -227,6 +234,7 @@ func _load_config() -> void:
 		want_tunnel = bool(cfg.get_value("tock", "tunnel", true))
 		fullscreen = bool(cfg.get_value("tock", "fullscreen", false))
 		sound_on = bool(cfg.get_value("tock", "sound", true))
+		card_size = clampi(int(cfg.get_value("tock", "card_size", 1)), 0, CARD_SIZES.size() - 1)
 	if client_id == "":
 		client_id = _random_id()
 
@@ -241,6 +249,7 @@ func _save_config() -> void:
 	cfg.set_value("tock", "tunnel", want_tunnel)
 	cfg.set_value("tock", "fullscreen", fullscreen)
 	cfg.set_value("tock", "sound", sound_on)
+	cfg.set_value("tock", "card_size", card_size)
 	cfg.save(CONFIG_PATH)
 
 
@@ -559,6 +568,20 @@ func _sound_button() -> Button:
 	return b
 
 
+func _card_size_button() -> Button:
+	card_size_btn = _button("", _cycle_card_size)
+	card_size_btn.tooltip_text = "Changer la taille des cartes de la main"
+	card_size_btn.text = "Cartes : %s" % CARD_SIZES[card_size][1]
+	return card_size_btn
+
+
+func _cycle_card_size() -> void:
+	card_size = (card_size + 1) % CARD_SIZES.size()
+	_save_config()
+	card_size_btn.text = "Cartes : %s" % CARD_SIZES[card_size][1]
+	_fit_scale()
+
+
 func _toggle_sound() -> void:
 	sound_on = not sound_on
 	sound.enabled = sound_on
@@ -737,6 +760,7 @@ func _build_game() -> Control:
 	game_deal = _label("", 14, D.MUTED)
 	top.add_child(game_deal)
 	top.add_child(_spacer())
+	top.add_child(_card_size_button())
 	top.add_child(_sound_button())
 	top.add_child(_button("Règles", _show_rules))
 	top.add_child(_fullscreen_button())
@@ -788,7 +812,7 @@ func _build_game() -> Control:
 	jv.add_child(chat_row_game)
 	# Ligne d'aide sous le plateau : elle ne peut jamais élargir la fenêtre (ce qui dépasserait est coupé).
 	var pw := Control.new()
-	pw.custom_minimum_size = Vector2(0, 42)
+	pw.custom_minimum_size = Vector2(0, 36)
 	pw.clip_contents = true
 	pw.mouse_filter = Control.MOUSE_FILTER_PASS
 	v.add_child(pw)
@@ -811,7 +835,7 @@ func _build_game() -> Control:
 	pr.add_child(prompt_actions)
 	hand_box = HBoxContainer.new()
 	hand_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	hand_box.custom_minimum_size = Vector2(0, 162.0 * card_scale)
+	hand_box.custom_minimum_size = Vector2(0, HAND_HEIGHT * card_scale)
 	hand_box.add_theme_constant_override("separation", roundi(12.0 * card_scale))
 	v.add_child(hand_box)
 	return m
@@ -1870,7 +1894,7 @@ func _render_hand() -> void:
 	for sp in specs:
 		var card: String = sp["card"]
 		var cv = CardView.new()
-		cv.custom_minimum_size = CardView.BASE_SIZE * card_scale
+		cv.custom_minimum_size = (CardView.BASE_SIZE * card_scale).round() # taille entière : image nette
 		cv.size_flags_vertical = Control.SIZE_SHRINK_END
 		cv.setup(card, _texture_for(card))
 		cv.pickable = sp["pickable"]
@@ -2156,7 +2180,6 @@ func _on_card_image(result: int, code: int, _headers: PackedStringArray, body: P
 	if err != OK:
 		push_warning("Image de carte illisible : %s (erreur %d)" % [fname, err])
 		return
-	img.generate_mipmaps()
 	card_textures[key] = ImageTexture.create_from_image(img)
 	if autotest:
 		print("[autotest] image de carte chargée depuis le serveur : %s -> %s" % [fname, key])

@@ -943,6 +943,24 @@ $('#btn-leave-game').addEventListener('click', () => {
   const playing = S.room?.status === 'playing' && mySeat() !== null;
   if (!playing || confirm('Quitter la partie ? Un bot prendra ta place.')) send({ t: 'leave' });
 });
+// Taille des cartes de la main (réglage gardé par le navigateur).
+const CARD_SIZES = [
+  { zoom: 0.85, name: 'petites' },
+  { zoom: 1, name: 'moyennes' },
+  { zoom: 1.2, name: 'grandes' },
+];
+let cardSize = Math.min(Math.max(Number(store.get('tock.cardSize', 1)) || 0, 0), CARD_SIZES.length - 1);
+function applyCardSize() {
+  const c = CARD_SIZES[cardSize];
+  document.documentElement.style.setProperty('--card-zoom', String(c.zoom));
+  $('#btn-card-size').title = `Taille des cartes : ${c.name} (cliquer pour changer)`;
+}
+applyCardSize();
+$('#btn-card-size').addEventListener('click', () => {
+  cardSize = (cardSize + 1) % CARD_SIZES.length;
+  store.set('tock.cardSize', cardSize);
+  applyCardSize();
+});
 $('#btn-sound').addEventListener('click', () => {
   setSoundEnabled(!isSoundEnabled());
   unlockAudio();
@@ -984,5 +1002,8 @@ window.tockDebug = { S, ui, actions, act, giveCard, send, board, renderGame };
 // ======================================================================== démarrage
 $('#home-name').value = S.name;
 renderConn();
-loadCardImages(HTTP_BASE);
+// Les images arrivent après le premier affichage : la main et la carte du centre sont alors redessinées.
+loadCardImages(HTTP_BASE).then(() => {
+  if (ui.screen === 'game') renderGame();
+});
 net.connect();
