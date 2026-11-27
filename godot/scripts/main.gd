@@ -811,8 +811,10 @@ func _build_game() -> Control:
 	chat_row_game.visible = false
 	jv.add_child(chat_row_game)
 	# Ligne d'aide sous le plateau : elle ne peut jamais élargir la fenêtre (ce qui dépasserait est coupé).
+	# Elle porte aussi les boutons d'action (« Donner 7 », « Rejouer plus tard »...) : sa hauteur doit les
+	# contenir en entier, sinon leur bas est coupé.
 	var pw := Control.new()
-	pw.custom_minimum_size = Vector2(0, 36)
+	pw.custom_minimum_size = Vector2(0, 42)
 	pw.clip_contents = true
 	pw.mouse_filter = Control.MOUSE_FILTER_PASS
 	v.add_child(pw)
