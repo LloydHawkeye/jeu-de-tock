@@ -540,19 +540,19 @@ static func create_game(options := {}, rng_seed := -1, dealer := -1) -> Dictiona
 
 
 static func start_deal(state: Dictionary) -> void:
-	var n := 0
 	# Avec les jokers, le paquet a 54 cartes : les donnes en distribuent 52, les 2 autres servent aux pioches des jokers.
+	# Classique : 5, 4, 4 cartes, puis on rebat. « Toujours 5 » : quand le paquet s'épuise, la dernière donne en a moins
+	# (52 = 5 + 5 + 3) ; on rebat quand il ne reste plus de quoi donner une carte à chacun.
 	var jokers: bool = state["options"].get("jokers", false)
-	if state["options"]["dealMode"] == "five":
-		if state["deck"].size() < SEATS:
-			state["deck"] = shuffle(state, full_deck(jokers))
-			state["discard"] = []
-		n = mini(5, int(floor(state["deck"].size() / float(SEATS))))
-	else:
-		if int(state["cycle"]) == 0:
-			state["deck"] = shuffle(state, full_deck(jokers))
-			state["discard"] = []
-		n = DEAL_SIZES[int(state["cycle"])]
+	var five: bool = state["options"]["dealMode"] == "five"
+	if (state["deck"].size() < SEATS) if five else (int(state["cycle"]) == 0):
+		# Le même donneur distribue tout un paquet ; quand on le rebat, le joueur à sa gauche devient donneur.
+		# Le joueur qui commence (à gauche du donneur) change donc avec lui.
+		if int(state["dealNo"]) > 0:
+			state["dealer"] = (int(state["dealer"]) + 1) % SEATS
+		state["deck"] = shuffle(state, full_deck(jokers))
+		state["discard"] = []
+	var n: int = mini(5, int(floor(state["deck"].size() / float(SEATS)))) if five else int(DEAL_SIZES[int(state["cycle"])])
 	state["cardsThisDeal"] = n
 	for r in n:
 		for k in range(1, SEATS + 1):
@@ -642,7 +642,7 @@ static func end_turn(state: Dictionary) -> void:
 		if not state["hands"][s].is_empty():
 			state["turn"] = s
 			return
-	state["dealer"] = (int(state["dealer"]) + 1) % SEATS
+	# Plus personne n'a de cartes : nouvelle donne (le donneur ne change que quand le paquet est rebattu).
 	state["cycle"] = (int(state["cycle"]) + 1) % DEAL_SIZES.size()
 	start_deal(state)
 

@@ -1122,7 +1122,7 @@ func _after_state(prev: Dictionary) -> void:
 	var seat := _seat()
 	var my_turn_now: bool = seat >= 0 and game.get("phase") == "play" and _int(game.get("turn")) == seat
 	var my_turn_before: bool = not prev.is_empty() and prev.get("phase") == "play" and _int(prev.get("turn")) == seat
-	# Nouvelle donne : qui commencera (le premier joueur tourne à chaque donne) et paquet rebattu.
+	# Nouvelle donne : qui commencera (il change quand le paquet est rebattu) et paquet rebattu.
 	var deal := _int(game.get("dealNo"))
 	if game.get("phase") == "exchange" and (prev.is_empty() or _int(prev.get("dealNo")) != deal):
 		var n := _int(game.get("cardsThisDeal"))
@@ -1157,7 +1157,7 @@ func _int(v) -> int:
 	return int(v) if v != null else -1
 
 
-## Joueur qui commence la donne en cours (à gauche du donneur ; il change à chaque donne).
+## Joueur qui commence la donne en cours (à gauche du donneur ; il change quand le paquet est rebattu).
 func _starter() -> int:
 	return (_int(game.get("dealer")) + 1) % D.SEATS
 

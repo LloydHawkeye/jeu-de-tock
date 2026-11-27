@@ -75,7 +75,7 @@ Partage ensuite `https://ton-app.onrender.com`. Dans Godot, colle `wss://ton-app
 - En cours de partie, un spectateur peut **prendre la place d'un bot**.
 - Il y a une discussion (chat) dans le salon et pendant la partie.
 
-Le premier joueur tourne à chaque donne : un bandeau sur le plateau l'annonce (« Paquet rebattu · 5 cartes · Gaston commence »), et pendant l'échange il est marqué « commence » sous son nom et dans la liste des joueurs.
+Le même donneur distribue tout le paquet (5, 4, 4 cartes) ; quand on le rebat, le joueur à sa gauche devient donneur, et le premier joueur (à gauche du donneur) change avec lui. À chaque donne, un bandeau sur le plateau l'annonce (« Paquet rebattu · 5 cartes · Gaston commence »), et pendant l'échange il est marqué « commence » sous son nom et dans la liste des joueurs.
 
 Avec un 7 ou un Valet, après avoir choisi le pion, on clique directement sur la case d'arrivée ou sur le pion à échanger. Un trait montre chaque chemin possible, par exemple quand le pion contourne une maison pleine et repart sur la piste. Chaque case traversée porte son nombre de pas, et chaque case d'arrivée aussi, dans son cercle.
 

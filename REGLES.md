@@ -18,7 +18,7 @@ Ces règles sont celles appliquées par le serveur (`server/src/engine.js`). Les
 
 ## Distribution et échange
 
-- Les donnes suivent le cycle classique **5 cartes, puis 4, puis 4**, qui épuise exactement le paquet de 52 ; on le rebat alors. Le donneur change à chaque donne.
+- Les donnes suivent le cycle classique **5 cartes, puis 4, puis 4**, qui épuise exactement le paquet de 52 ; on le rebat alors. Le **même donneur** distribue tout le paquet : c'est quand on le rebat que le joueur à sa gauche devient donneur (avec les jokers, les 2 cartes non distribuées sont rebattues avec les autres).
   🔧 Option de la table « toujours 5 » : chaque donne fait **5 cartes** ; la dernière donne du paquet n'en fait que **3** (les 12 cartes restantes).
 - Au début de chaque donne, chaque joueur **donne une carte face cachée à son partenaire**.
 - Le joueur à gauche du donneur commence ; on joue dans le sens des aiguilles d'une montre.

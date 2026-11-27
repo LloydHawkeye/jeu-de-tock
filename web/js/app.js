@@ -246,7 +246,7 @@ async function processQueue() {
 
 const BOT_LEVELS = ['facile', 'moyen', 'fort'];
 
-/** Joueur qui commence la donne en cours (à gauche du donneur ; il change à chaque donne). */
+/** Joueur qui commence la donne en cours (à gauche du donneur ; il change quand le paquet est rebattu). */
 const starter = () => (S.game.dealer + 1) % 4;
 
 /** Bandeau au milieu du plateau, qui s'efface tout seul. */
@@ -293,7 +293,7 @@ function afterState(prev) {
   }
   if (!prev || prev.version !== g.version) updateSelection(prev);
   const seat = mySeat();
-  // Nouvelle donne : qui commencera (le premier joueur tourne à chaque donne) et paquet rebattu.
+  // Nouvelle donne : qui commencera (il change quand le paquet est rebattu) et paquet rebattu.
   if (g.phase === 'exchange' && (!prev || prev.dealNo !== g.dealNo)) {
     const fresh = g.deckCount + 4 * g.cardsThisDeal === (g.deckSize ?? 52);
     const title = g.dealNo === 1 ? 'Première donne' : fresh ? 'Paquet rebattu' : 'Nouvelle donne';

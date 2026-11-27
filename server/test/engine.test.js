@@ -328,7 +328,37 @@ test('victoire quand les 8 pions de l’équipe sont rentrés', () => {
   assert.equal(st.turn, null);
 });
 
-test('donnes 5-4-4 (règle classique), échange avec le partenaire et rotation du donneur', () => {
+/** Joue une donne entière (échange, puis chacun joue ou défausse) ; renvoie sa taille, son donneur et qui a commencé. */
+function playDeal(st) {
+  const deal = { size: st.cardsThisDeal, dealer: st.dealer };
+  for (let s = 0; s < 4; s++) E.chooseExchange(st, s, st.hands[s][0]);
+  deal.starter = st.turn;
+  const dealNo = st.dealNo;
+  while (st.dealNo === dealNo) {
+    st.board.pawns = st.board.pawns.map(() => [BASE, BASE, BASE, BASE]);
+    const acts = E.legalActions(st, st.turn);
+    E.applyAction(st, st.turn, (acts.find((a) => a.type === 'discard_all') || acts[0]).key);
+  }
+  return deal;
+}
+
+test('le même donneur distribue tout le paquet ; il change quand on rebat, et le joueur à sa gauche commence', () => {
+  // Classique : 5, 4, 4 cartes par le même donneur (0), puis paquet rebattu : le joueur 1 distribue, le 2 commence.
+  const st = E.createGame({ seed: 5, dealer: 0, options: { dealMode: 'classic' } });
+  const deals = [];
+  for (let k = 0; k < 7; k++) deals.push(playDeal(st));
+  assert.deepEqual(deals.map((d) => d.size), [5, 4, 4, 5, 4, 4, 5]);
+  assert.deepEqual(deals.map((d) => d.dealer), [0, 0, 0, 1, 1, 1, 2]);
+  assert.deepEqual(deals.map((d) => d.starter), [1, 1, 1, 2, 2, 2, 3]);
+  // Avec les jokers (54 cartes) : les 2 cartes non distribuées sont rebattues avec les autres, même rotation.
+  const sj = E.createGame({ seed: 6, dealer: 3, options: { dealMode: 'classic', jokers: true } });
+  const dj = [];
+  for (let k = 0; k < 4; k++) dj.push(playDeal(sj));
+  assert.deepEqual(dj.map((d) => d.dealer), [3, 3, 3, 0]);
+  assert.deepEqual(dj.map((d) => d.starter), [0, 0, 0, 1]);
+});
+
+test('donnes 5-4-4 (règle classique), échange avec le partenaire', () => {
   assert.equal(E.normalizeOptions({}).dealMode, 'classic', 'donnes 5-4-4 par défaut');
   assert.deepEqual(E.normalizeOptions({}), { ...E.DEFAULT_OPTIONS }, 'options par défaut');
   assert.equal(E.normalizeOptions({ dealMode: 'five', blockedHand: 'one' }).dealMode, 'five');
@@ -355,7 +385,7 @@ test('donnes 5-4-4 (règle classique), échange avec le partenaire et rotation d
     const discard = acts.find((a) => a.type === 'discard_all') || acts[0];
     E.applyAction(st, st.turn, discard.key);
   }
-  assert.equal(st.dealer, 1);
+  assert.equal(st.dealer, 0, 'même donneur pour tout le paquet');
   assert.deepEqual(
     st.hands.map((h) => h.length),
     [4, 4, 4, 4],
@@ -363,6 +393,10 @@ test('donnes 5-4-4 (règle classique), échange avec le partenaire et rotation d
 });
 
 test('option « toujours 5 cartes » : donnes de 5, 5 puis 3 avec les cartes restantes', () => {
+  const sf = E.createGame({ seed: 9, dealer: 0, options: { dealMode: 'five' } });
+  const df = [];
+  for (let k = 0; k < 5; k++) df.push(playDeal(sf));
+  assert.deepEqual(df.map((d) => d.dealer), [0, 0, 0, 1, 1], 'le donneur change quand le paquet est rebattu');
   const st = E.createGame({ seed: 9, dealer: 0, options: { dealMode: 'five' } });
   st.options.blockedHand = 'all';
   const sizes = [];

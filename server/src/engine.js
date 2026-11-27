@@ -530,22 +530,18 @@ export function createGame({ options = {}, seed, dealer } = {}) {
 }
 
 function startDeal(state) {
-  let n;
   // Avec les jokers, le paquet a 54 cartes : les donnes en distribuent 52, les 2 autres servent aux pioches des jokers.
-  if (state.options.dealMode === 'five') {
-    // Toujours 5 cartes ; quand le paquet s'épuise, la dernière donne en a moins (52 = 5 + 5 + 3).
-    if (state.deck.length < SEATS) {
-      state.deck = shuffle(state, fullDeck(state.options.jokers));
-      state.discard = [];
-    }
-    n = Math.min(5, Math.floor(state.deck.length / SEATS));
-  } else {
-    if (state.cycle === 0) {
-      state.deck = shuffle(state, fullDeck(state.options.jokers));
-      state.discard = [];
-    }
-    n = DEAL_SIZES[state.cycle];
+  // Classique : 5, 4, 4 cartes, puis on rebat. « Toujours 5 » : quand le paquet s'épuise, la dernière donne en a moins
+  // (52 = 5 + 5 + 3) ; on rebat quand il ne reste plus de quoi donner une carte à chacun.
+  const five = state.options.dealMode === 'five';
+  if (five ? state.deck.length < SEATS : state.cycle === 0) {
+    // Le même donneur distribue tout un paquet ; quand on le rebat, le joueur à sa gauche devient donneur.
+    // Le joueur qui commence (à gauche du donneur) change donc avec lui.
+    if (state.dealNo > 0) state.dealer = (state.dealer + 1) % SEATS;
+    state.deck = shuffle(state, fullDeck(state.options.jokers));
+    state.discard = [];
   }
+  const n = five ? Math.min(5, Math.floor(state.deck.length / SEATS)) : DEAL_SIZES[state.cycle];
   state.cardsThisDeal = n;
   for (let r = 0; r < n; r++)
     for (let k = 1; k <= SEATS; k++) state.hands[(state.dealer + k) % SEATS].push(state.deck.pop());
@@ -641,8 +637,7 @@ function endTurn(state) {
       return;
     }
   }
-  // Plus personne n'a de cartes : nouvelle donne, le donneur tourne.
-  state.dealer = (state.dealer + 1) % SEATS;
+  // Plus personne n'a de cartes : nouvelle donne (le donneur ne change que quand le paquet est rebattu).
   state.cycle = (state.cycle + 1) % DEAL_SIZES.length;
   startDeal(state);
 }
