@@ -122,6 +122,10 @@ var chat_row_game: HBoxContainer
 var tab_log_btn: Button
 var tab_chat_btn: Button
 var prompt_label: RichTextLabel
+var prompt_wrap: Control # ligne d'aide sous le plateau (texte + boutons d'action)
+var game_left: VBoxContainer # colonne du plateau, de la ligne d'aide et de la main
+var game_side: VBoxContainer # colonne des joueurs, du journal et de la discussion
+var game_box: VBoxContainer # écran de jeu (barre du haut, plateau et panneau, puis ligne d'aide et main en plein écran)
 var prompt_actions: HBoxContainer
 var hand_box: HBoxContainer
 var win_overlay: Control
@@ -179,6 +183,23 @@ func _ready() -> void:
 ## ×2 en 4K. Elle remplit l'écran en gagnant de la place, dessinée pixel pour pixel, comme la version web à
 ## 100 %. Agrandie ×1,35 pour remplir un écran 1080p, chaque lettre et chaque bord tombaient entre deux
 ## pixels : texte flou, comme rogné. Une fenêtre plus petite que 1280×800 est réduite, pour tout montrer.
+## Disposition de l'écran de jeu selon le mode de la fenêtre : en plein écran, la ligne d'aide et la main
+## passent sous le plateau et le panneau, sur toute la largeur (le panneau de droite n'est pas trop long) ;
+## en fenêtré, elles restent sous le plateau et le panneau de droite garde toute la hauteur.
+func _apply_game_layout() -> void:
+	if game_box == null or game_left == null:
+		return
+	var mode := get_window().mode
+	var full := mode == Window.MODE_FULLSCREEN or mode == Window.MODE_EXCLUSIVE_FULLSCREEN
+	var parent: Node = game_box if full else game_left
+	if hand_box.get_parent() == parent:
+		return
+	for n in [prompt_wrap, hand_box]:
+		n.reparent(parent, false)
+	if screen == "game" and not game.is_empty():
+		_render_hand.call_deferred()
+
+
 func _fit_scale() -> void:
 	var win := get_window()
 	var s := Vector2(win.size)
@@ -191,6 +212,7 @@ func _fit_scale() -> void:
 	# Les cartes de la main grandissent avec la hauteur pour rester lisibles (×1,3 en 800 de haut, ×1,75 en 1080p), dessinées à
 	# leur vraie taille : nettes.
 	var cs := clampf(tall / BASE_SIZE.y, 1.0, 2.0) * HAND_ZOOM * float(CARD_SIZES[card_size][0])
+	_apply_game_layout()
 	if absf(cs - card_scale) > 0.005:
 		card_scale = cs
 		if hand_box != null:
@@ -451,6 +473,7 @@ func _build_ui() -> void:
 	screens["home"] = _build_home()
 	screens["lobby"] = _build_lobby()
 	screens["game"] = _build_game()
+	_apply_game_layout()
 	for k in screens:
 		add_child(screens[k])
 	_build_win_overlay()
@@ -765,10 +788,22 @@ func _build_game() -> Control:
 	top.add_child(_button("Règles", _show_rules))
 	top.add_child(_fullscreen_button())
 	top.add_child(_button("Quitter", _on_leave_game))
+	# Fenêtré : deux colonnes, à gauche le plateau, la ligne d'aide et la main ; à droite les joueurs, le journal
+	# et la discussion sur toute la hauteur (la main, même grande, ne les écrase pas). Plein écran : la ligne
+	# d'aide et la main passent sous le plateau et le panneau, sur toute la largeur (voir _apply_game_layout).
+	game_box = v
 	var mid := HBoxContainer.new()
 	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mid.add_theme_constant_override("separation", 12)
 	v.add_child(mid)
+	game_left = VBoxContainer.new()
+	game_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	game_left.add_theme_constant_override("separation", 6)
+	game_left.resized.connect(func():
+		if screen == "game" and not game.is_empty():
+			_render_hand()
+		_fit_prompt())
+	mid.add_child(game_left)
 	board = BoardView.new()
 	board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -776,9 +811,10 @@ func _build_game() -> Control:
 	board.target_clicked.connect(_on_target_clicked)
 	board.hover_changed.connect(_on_board_hover)
 	board.sfx.connect(func(sound_name: String): sound.play(sound_name))
-	mid.add_child(board)
+	game_left.add_child(board)
 	var side_box := VBoxContainer.new()
 	side_box.custom_minimum_size = Vector2(300, 0)
+	game_side = side_box
 	side_box.add_theme_constant_override("separation", 10)
 	mid.add_child(side_box)
 	var pp := PanelContainer.new()
@@ -817,7 +853,8 @@ func _build_game() -> Control:
 	pw.custom_minimum_size = Vector2(0, 42)
 	pw.clip_contents = true
 	pw.mouse_filter = Control.MOUSE_FILTER_PASS
-	v.add_child(pw)
+	game_left.add_child(pw)
+	prompt_wrap = pw
 	var pr := HBoxContainer.new()
 	pr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	pr.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -839,7 +876,7 @@ func _build_game() -> Control:
 	hand_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	hand_box.custom_minimum_size = Vector2(0, HAND_HEIGHT * card_scale)
 	hand_box.add_theme_constant_override("separation", roundi(12.0 * card_scale))
-	v.add_child(hand_box)
+	game_left.add_child(hand_box)
 	return m
 
 
@@ -1859,6 +1896,36 @@ func _render_chat() -> void:
 		chat_text.text = text
 
 
+## Échelle des cartes de la main : celle choisie (card_scale), réduite si les n cartes ne tiennent pas dans
+## la largeur de la colonne (ex. 6 cartes grandes, fenêtre étroite).
+func _hand_card_scale(n: int) -> float:
+	if n <= 0:
+		return card_scale
+	# Largeur de la colonne, déduite de la fenêtre (pas de game_left.size : une main trop large l'élargit).
+	var avail := get_viewport().get_visible_rect().size.x - 20.0
+	if hand_box.get_parent() == game_left: # fenêtré : la main est dans la colonne du plateau
+		avail -= 12.0 + (maxf(300.0, game_side.size.x) if game_side != null else 300.0)
+	var need := n * CardView.BASE_SIZE.x * card_scale + (n - 1) * roundf(12.0 * card_scale)
+	if need <= avail:
+		return card_scale
+	return card_scale * avail / need * 0.98
+
+
+## Ligne d'aide : si le texte et les boutons ne tiennent pas dans la largeur, le texte rapetisse (jusqu'à 12)
+## au lieu d'être coupé.
+func _fit_prompt() -> void:
+	if prompt_label == null or prompt_wrap == null or prompt_wrap.size.x <= 0.0:
+		return
+	var font := get_theme_default_font()
+	var text_w := font.get_string_size(prompt_label.get_parsed_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x * 1.06
+	var avail := prompt_wrap.size.x - prompt_actions.get_combined_minimum_size().x - 24.0
+	var fs := 17
+	if text_w > avail:
+		fs = clampi(floori(17.0 * avail / maxf(text_w, 1.0)), 12, 17)
+	prompt_label.add_theme_font_size_override("normal_font_size", fs)
+	prompt_label.add_theme_font_size_override("bold_font_size", fs)
+
+
 func _render_hand() -> void:
 	if me.is_empty():
 		if not _same_sig(hand_box, "spectateur"):
@@ -1890,13 +1957,15 @@ func _render_hand() -> void:
 		sp["drawn"] = me.get("drawn") == card
 		specs.append(sp)
 	# Main inchangée (ex. un autre joueur vient de donner sa carte) : on garde les cartes affichées.
-	if _same_sig(hand_box, str([specs, card_scale])):
+	var cs := _hand_card_scale(specs.size())
+	if _same_sig(hand_box, str([specs, cs])):
 		return
 	_clear(hand_box)
+	hand_box.add_theme_constant_override("separation", roundi(12.0 * cs))
 	for sp in specs:
 		var card: String = sp["card"]
 		var cv = CardView.new()
-		cv.custom_minimum_size = (CardView.BASE_SIZE * card_scale).round() # taille entière : image nette
+		cv.custom_minimum_size = (CardView.BASE_SIZE * cs).round() # taille entière : image nette
 		cv.size_flags_vertical = Control.SIZE_SHRINK_END
 		cv.setup(card, _texture_for(card))
 		cv.pickable = sp["pickable"]
@@ -2014,6 +2083,7 @@ func _render_prompt() -> void:
 		_clear(prompt_actions)
 		for b in btns:
 			prompt_actions.add_child(_button(str(b[0]), b[1], bool(b[2])))
+	_fit_prompt.call_deferred()
 
 
 
