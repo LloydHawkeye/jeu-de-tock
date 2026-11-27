@@ -48,6 +48,8 @@ export function powerText(id) {
 
 // ------------------------------------------------------------ images personnalisées
 const images = new Map();
+/** Nombre d'images de cartes chargées (la main est redessinée quand il change). */
+export const cardImageCount = () => images.size;
 const ALIASES = { ROI: 'K', DAME: 'Q', VALET: 'J', AS: 'A', DOS: 'BACK', JOKER: 'JK' };
 
 export async function loadCardImages(httpBase = '') {

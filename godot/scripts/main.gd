@@ -120,6 +120,7 @@ var win_title: Label
 var win_sub: Label
 var win_actions: HBoxContainer
 var rules_overlay: Control
+var quit_overlay: Control
 var toasts: VBoxContainer
 
 
@@ -170,7 +171,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_toggle_fullscreen()
 			accept_event()
 		elif k.keycode == KEY_ESCAPE:
-			if rules_overlay.visible:
+			if quit_overlay.visible:
+				quit_overlay.visible = false
+			elif rules_overlay.visible:
 				rules_overlay.visible = false
 			elif sel_card != "" or sel_pawn != "":
 				sel_card = ""
@@ -412,6 +415,7 @@ func _build_ui() -> void:
 		add_child(screens[k])
 	_build_win_overlay()
 	_build_rules_overlay()
+	_build_quit_overlay()
 	# Notifications en haut, sous la barre, pour ne pas cacher la main.
 	toasts = VBoxContainer.new()
 	toasts.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -480,6 +484,8 @@ func _build_home() -> Control:
 	home_server.text_submitted.connect(func(_t): _on_server_changed())
 	home_server.focus_exited.connect(_on_server_changed)
 	join.add_child(home_server)
+	conn_label = _label("Connexion…", 13, D.MUTED)
+	join.add_child(conn_label)
 	var row := HBoxContainer.new()
 	home_code = LineEdit.new()
 	home_code.placeholder_text = "CODE"
@@ -501,8 +507,9 @@ func _build_home() -> Control:
 	foot.add_child(_button("Règles du jeu", _show_rules))
 	foot.add_child(_fullscreen_button())
 	foot.add_child(_spacer())
-	conn_label = _label("Connexion…", 13, D.MUTED)
-	foot.add_child(conn_label)
+	var quit := _button("Quitter le jeu", _on_quit_game)
+	quit.tooltip_text = "Fermer le jeu (Alt+F4)"
+	foot.add_child(quit)
 	v.add_child(foot)
 	return center
 
@@ -861,6 +868,42 @@ func _build_rules_overlay() -> void:
 	add_child(rules_overlay)
 
 
+## Confirmation avant de quitter quand ce jeu héberge : les parties s'arrêtent pour tout le monde.
+func _build_quit_overlay() -> void:
+	quit_overlay = _overlay_base()
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	quit_overlay.add_child(cc)
+	var p := PanelContainer.new()
+	p.custom_minimum_size = Vector2(420, 0)
+	p.add_theme_stylebox_override("panel", _window_style())
+	cc.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	p.add_child(v)
+	var title := _label("Quitter le jeu ?", 30, D.GOLD_LIGHT)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	var sub := _label("Ce jeu héberge des parties : en le quittant, elles s'arrêtent pour tous les joueurs.", 15, D.MUTED)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(sub)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	row.add_child(_button("Quitter le jeu", func(): get_tree().quit(), true))
+	row.add_child(_button("Annuler", func(): quit_overlay.visible = false))
+	v.add_child(row)
+	add_child(quit_overlay)
+
+
+func _on_quit_game() -> void:
+	if Host.is_running():
+		quit_overlay.visible = true
+	else:
+		get_tree().quit()
+
+
 func _show_rules() -> void:
 	rules_overlay.visible = true
 
@@ -1026,14 +1069,25 @@ func _forget_sent() -> void:
 	game_serial += 1
 
 
+## La partie a bougé : on oublie la carte et le pion choisis… sauf pendant l'échange, où les quatre joueurs
+## choisissent en même temps. Quand un autre joueur (ou un bot) donne sa carte, ma main ne change pas : la
+## carte que je suis en train de choisir reste choisie jusqu'à ce que je la donne.
+func _update_selection(prev: Dictionary) -> void:
+	var deal := _int(game.get("dealNo"))
+	var still_exchanging: bool = not prev.is_empty() and prev.get("phase") == "exchange" and game.get("phase") == "exchange" \
+		and _int(prev.get("dealNo")) == deal and not me.is_empty() and me.get("exchangeCard") == null and sent_exchange_deal != deal
+	if not still_exchanging or not (me.get("hand", []) as Array).has(sel_card):
+		sel_card = ""
+	sel_pawn = ""
+	hover_pawn = ""
+	hover_target = ""
+
+
 func _after_state(prev: Dictionary) -> void:
 	if game.is_empty():
 		return
 	if prev.is_empty() or int(prev.get("version", -1)) != int(game.get("version", -2)):
-		sel_card = ""
-		sel_pawn = ""
-		hover_pawn = ""
-		hover_target = ""
+		_update_selection(prev)
 	var seat := _seat()
 	var my_turn_now: bool = seat >= 0 and game.get("phase") == "play" and _int(game.get("turn")) == seat
 	var my_turn_before: bool = not prev.is_empty() and prev.get("phase") == "play" and _int(prev.get("turn")) == seat
@@ -1176,7 +1230,7 @@ func _on_host() -> void:
 			_toast("Impossible d'héberger : aucun port libre entre %d et %d." % [Host.preferred_port, Host.preferred_port + Host.PORT_TRIES - 1], true)
 			return
 		if Host.web_root == "":
-			_toast("Dossier « web » introuvable : seuls les joueurs Godot pourront te rejoindre.", true)
+			_toast("Client web introuvable : seuls les joueurs Godot pourront te rejoindre.", true)
 	if want_tunnel and Host.tunnel_state != "starting" and Host.tunnel_state != "ready":
 		Host.start_tunnel()
 	_send_to(Host.local_ws_url(), {"t": "create", "name": n})
@@ -1470,16 +1524,28 @@ static func _short_host(url: String) -> String:
 	return s if s.length() <= 34 else s.substr(0, 31) + "…"
 
 
+## Vrai si ce qu'un conteneur doit afficher n'a pas changé depuis la dernière fois (sinon, retient la nouvelle
+## version). On ne le redessine alors pas : un état reçu pendant un clic (un autre joueur qui donne sa carte,
+## par exemple) ne détruit plus le bouton entre l'appui et le relâchement, ce qui faisait perdre le clic.
+func _same_sig(node: Node, sig: String) -> bool:
+	if node.get_child_count() > 0 and str(node.get_meta("sig", "")) == sig:
+		return true
+	node.set_meta("sig", sig)
+	return false
+
+
+func _set_text(c: Control, text: String) -> void:
+	if c.get("text") != text:
+		c.set("text", text)
+
+
 func _clear(node: Node) -> void:
 	for c in node.get_children():
 		node.remove_child(c)
 		c.queue_free()
 
 
-func _render_lobby() -> void:
-	lobby_code.text = str(room.get("code", ""))
-	var host: bool = room.get("youAreHost", false)
-	var seats: Array = room.get("seats", [])
+func _render_seats(seats: Array, host: bool) -> void:
 	_clear(lobby_seats)
 	for s in [0, 2, 1, 3]:
 		var st: Dictionary = seats[s]
@@ -1532,6 +1598,15 @@ func _render_lobby() -> void:
 		v.add_child(btns)
 		lobby_seats.add_child(panel)
 
+
+func _render_lobby() -> void:
+	lobby_code.text = str(room.get("code", ""))
+	var host: bool = room.get("youAreHost", false)
+	var seats: Array = room.get("seats", [])
+	# Places : redessinées seulement si elles changent (un clic en cours sur « + Bot » n'est pas perdu).
+	if not _same_sig(lobby_seats, str([seats, host, _seat()])):
+		_render_seats(seats, host)
+
 	# Règles de la table : contrôles créés une fois (les recréer à chaque message fermerait les menus ouverts).
 	var o: Dictionary = room.get("options", {})
 	var eats: bool = o.get("sevenEatsTeam", true)
@@ -1577,8 +1652,9 @@ func _render_invite() -> void:
 		return
 	var base := _invite_base()
 	var code := str(room.get("code", ""))
-	invite_web.text = "%s/?room=%s" % [base, code]
-	invite_godot.text = base.replace("https://", "wss://").replace("http://", "ws://") + "/ws"
+	# Textes réécrits seulement s'ils changent : sinon l'arrivée d'un joueur effacerait la sélection en cours.
+	_set_text(invite_web, "%s/?room=%s" % [base, code])
+	_set_text(invite_godot, base.replace("https://", "wss://").replace("http://", "ws://") + "/ws")
 	var pub = server_info.get("publicUrl")
 	var hosting := _is_local_host()
 	var local := Net.url.contains("://127.0.0.1:") or Net.url.contains("://localhost:")
@@ -1596,7 +1672,7 @@ func _render_invite() -> void:
 	elif local:
 		t = "Aucun réseau local détecté : ouvre l'accès Internet pour inviter des amis." if hosting else ""
 	t += " Avec Godot : colle le lien (ou l'adresse) dans « Rejoindre une partie », avec le code %s." % code
-	invite_hint.text = t.strip_edges()
+	_set_text(invite_hint, t.strip_edges())
 	invite_tunnel_btn.visible = hosting and (pub == null or str(pub) == "")
 	invite_tunnel_btn.disabled = Host.tunnel_state == "starting"
 	match Host.tunnel_state:
@@ -1727,9 +1803,10 @@ func _render_chat() -> void:
 
 
 func _render_hand() -> void:
-	_clear(hand_box)
 	if me.is_empty():
-		hand_box.add_child(_label("Tu regardes la partie en spectateur.", 15, D.MUTED))
+		if not _same_sig(hand_box, "spectateur"):
+			_clear(hand_box)
+			hand_box.add_child(_label("Tu regardes la partie en spectateur.", 15, D.MUTED))
 		return
 	var acts := _actions()
 	var playable := {}
@@ -1739,24 +1816,38 @@ func _render_hand() -> void:
 	var discard_mode: bool = not acts.is_empty() and acts[0].get("type") == "discard"
 	var exchanging: bool = game.get("phase") == "exchange" and me.get("exchangeCard") == null and sent_exchange_deal != _int(game.get("dealNo"))
 	var sv = game.get("seven")
+	var specs := []
 	for c in me.get("hand", []):
 		var card := str(c)
+		var sp := {"card": card, "tex": _texture_for(card) != null, "pickable": false, "playable": false, "dimmed": false, "selected": false}
+		if exchanging or discard_mode:
+			sp["pickable"] = true
+		elif _is_my_turn() and sv == null:
+			sp["playable"] = playable.has(card)
+			sp["dimmed"] = not playable.has(card)
+		elif sv is Dictionary and str(sv.get("card", "")) == card and _int(game.get("turn")) == _seat():
+			sp["selected"] = true
+		sp["selected"] = sp["selected"] or sel_card == card
+		sp["given"] = me.get("exchangeCard") == card
+		sp["received"] = me.get("received") == card and game.get("phase") == "play"
+		sp["drawn"] = me.get("drawn") == card
+		specs.append(sp)
+	# Main inchangée (ex. un autre joueur vient de donner sa carte) : on garde les cartes affichées.
+	if _same_sig(hand_box, str(specs)):
+		return
+	_clear(hand_box)
+	for sp in specs:
+		var card: String = sp["card"]
 		var cv = CardView.new()
 		cv.size_flags_vertical = Control.SIZE_SHRINK_END
 		cv.setup(card, _texture_for(card))
-		if exchanging or discard_mode:
-			cv.pickable = true
-		elif _is_my_turn() and sv == null:
-			if playable.has(card):
-				cv.playable = true
-			else:
-				cv.dimmed = true
-		elif sv is Dictionary and str(sv.get("card", "")) == card and _int(game.get("turn")) == _seat():
-			cv.selected = true
-		cv.given = me.get("exchangeCard") == card
-		cv.selected = cv.selected or sel_card == card
-		cv.received = me.get("received") == card and game.get("phase") == "play"
-		cv.drawn = me.get("drawn") == card
+		cv.pickable = sp["pickable"]
+		cv.playable = sp["playable"]
+		cv.dimmed = sp["dimmed"]
+		cv.selected = sp["selected"]
+		cv.given = sp["given"]
+		cv.received = sp["received"]
+		cv.drawn = sp["drawn"]
 		cv.pressed.connect(_on_card_clicked)
 		cv.hovered.connect(_on_card_hover)
 		hand_box.add_child(cv)
@@ -1772,7 +1863,7 @@ func _on_card_hover(card: String, on: bool) -> void:
 
 
 func _render_prompt() -> void:
-	_clear(prompt_actions)
+	var btns := [] # [texte, action, principal]
 	var seat := _seat()
 	var html := ""
 	var phase := str(game.get("phase", ""))
@@ -1791,7 +1882,7 @@ func _render_prompt() -> void:
 			html = "[color=#ffdf8a]Choisis une carte à donner à ton partenaire[/color] %s.%s" % [_who(D.partner_of(seat)), next]
 			if sel_card != "":
 				var card := sel_card
-				prompt_actions.add_child(_button("Donner " + D.card_name(card), func(): _give_card(card), true))
+				btns.append(["Donner " + D.card_name(card), func(): _give_card(card), true])
 	elif turn != seat:
 		html = "Au tour de %s%s…" % [_who(turn), " (répartit son 7)" if sv is Dictionary else ""]
 	elif busy or sent_act_version == int(game.get("version", -1)):
@@ -1806,7 +1897,7 @@ func _render_prompt() -> void:
 			for a in acts:
 				if a.get("type") == "seven_cancel":
 					var cancel_a: Dictionary = a
-					prompt_actions.add_child(_button("Annuler le 7", func(): _act(cancel_a)))
+					btns.append(["Annuler le 7", func(): _act(cancel_a), false])
 		elif game.get("replay", false) and sel_card == "":
 			# Après un joker : rejouer tout de suite, ou garder ses cartes pour plus tard.
 			var drew := ""
@@ -1819,14 +1910,14 @@ func _render_prompt() -> void:
 		elif not acts.is_empty() and acts[0].get("type") == "discard_all":
 			html = "[color=#ffdf8a]Aucune carte jouable…[/color]"
 			var all_a: Dictionary = acts[0]
-			prompt_actions.add_child(_button("Défausser ma main", func(): _act(all_a), true))
+			btns.append(["Défausser ma main", func(): _act(all_a), true])
 		elif not acts.is_empty() and acts[0].get("type") == "discard":
 			html = "[color=#ffdf8a]Aucune carte jouable : choisis une carte à défausser.[/color]"
 			if sel_card != "":
 				for a in acts:
 					if a.get("card") == sel_card:
 						var d_a: Dictionary = a
-						prompt_actions.add_child(_button("Défausser " + D.card_name(sel_card), func(): _act(d_a), true))
+						btns.append(["Défausser " + D.card_name(sel_card), func(): _act(d_a), true])
 		elif sel_card == "":
 			html = "[color=#ffdf8a]À toi de jouer ! Choisis une carte.[/color]"
 		else:
@@ -1855,8 +1946,16 @@ func _render_prompt() -> void:
 			for a in acts:
 				if a.get("type") == "pass":
 					var pass_a: Dictionary = a
-					prompt_actions.add_child(_button("Rejouer plus tard", func(): _act(pass_a), acts.size() == 1))
-	prompt_label.text = html
+					btns.append(["Rejouer plus tard", func(): _act(pass_a), acts.size() == 1])
+	if prompt_label.text != html:
+		prompt_label.text = html
+	var sig := ""
+	for b in btns:
+		sig += "%s|%s;" % [b[0], b[2]]
+	if not _same_sig(prompt_actions, sig):
+		_clear(prompt_actions)
+		for b in btns:
+			prompt_actions.add_child(_button(str(b[0]), b[1], bool(b[2])))
 
 
 
@@ -1924,6 +2023,8 @@ func _render_win() -> void:
 	var seat := _seat()
 	win_title.text = "Partie terminée" if seat < 0 else ("Victoire !" if D.team_of(seat) == team else "Défaite…")
 	win_sub.text = "L'équipe %s & %s a rentré ses 8 pions." % [_seat_name(team), _seat_name(team + 2)]
+	if _same_sig(win_actions, "hôte" if room.get("youAreHost", false) else "invité"):
+		return
 	_clear(win_actions)
 	if room.get("youAreHost", false):
 		win_actions.add_child(_button("Rejouer", func(): Net.send_msg({"t": "start"}), true))
@@ -2055,6 +2156,7 @@ func _autotest_step() -> void:
 			_on_card_clicked(str(hand[0]))
 			if tour_dir != "" and not tour_done.has("4-echange"):
 				tour_busy = true
+				await _tour_hold_exchange(str(hand[0]))
 				await _tour_shot("4-echange")
 				tour_busy = false
 			print("[autotest] carte donnée au partenaire (partie %s, donne %d)" % [str(room.get("code", "")), _int(game.get("dealNo"))])
@@ -2086,6 +2188,27 @@ func _autotest_step() -> void:
 	if autotest_moves >= autotest_limit:
 		await get_tree().create_timer(2.0).timeout
 		_autotest_finish(0, "%d coups joués" % autotest_moves)
+
+
+## Visite : le bug signalé. Pendant l'échange, on garde une carte choisie sans la donner ; quand un autre
+## joueur donne la sienne, elle doit rester choisie, et ni la main ni le bouton « Donner » ne sont recréés
+## (un clic en cours serait perdu).
+func _tour_hold_exchange(card: String) -> void:
+	var v0 := int(game.get("version", 0))
+	var first_card: Node = hand_box.get_child(0) if hand_box.get_child_count() > 0 else null
+	var give_btn: Node = prompt_actions.get_child(0) if prompt_actions.get_child_count() > 0 else null
+	var t0 := Time.get_ticks_msec()
+	while int(game.get("version", 0)) == v0 and Time.get_ticks_msec() - t0 < 8000:
+		await get_tree().process_frame
+	await get_tree().process_frame
+	if int(game.get("version", 0)) == v0:
+		print("[autotest] échange : personne n'a donné de carte pendant l'attente")
+		return
+	var same_hand := hand_box.get_child_count() > 0 and hand_box.get_child(0) == first_card
+	var same_btn := prompt_actions.get_child_count() > 0 and prompt_actions.get_child(0) == give_btn
+	print("[autotest] échange : un autre joueur a donné sa carte ; ma carte choisie %s ; main %s ; bouton « Donner » %s" % [
+		"reste choisie" if sel_card == card else "a été effacée",
+		"inchangée" if same_hand else "recréée", "inchangé" if same_btn else "recréé"])
 
 
 ## Capture d'écran de la visite guidée (--tour=dossier), une seule fois par nom.
@@ -2288,6 +2411,16 @@ func _tour_end() -> void:
 	_render()
 	print("[autotest] retour au salon : fenêtre de fin de partie %s" % ("encore affichée" if win_overlay.visible else "fermée"))
 	await _tour_shot("22-retour-au-salon")
+	# Retour à l'accueil, puis « Quitter le jeu » : ce jeu héberge, donc il demande d'abord confirmation.
+	if Host.is_running():
+		room = {}
+		game = {}
+		me = {}
+		_render()
+		_on_quit_game()
+		print("[autotest] quitter le jeu pendant l'hébergement : %s" % ("confirmation demandée" if quit_overlay.visible else "aucune confirmation"))
+		await _tour_shot("23-quitter-le-jeu")
+		quit_overlay.visible = false
 
 
 ## Visite : amène la vraie souris sur un point du plateau (et clique), comme un joueur.

@@ -164,11 +164,14 @@ func find_web_root() -> String:
 	var env := OS.get_environment("TOCK_WEB_ROOT")
 	if env != "":
 		cands.append(env)
-	cands.append(OS.get_executable_path().get_base_dir().path_join("web"))
+	# Jeu exporté : le client web est intégré à l'exe (addons/tock_export), l'exe seul suffit. Il passe avant
+	# un dossier « web » posé à côté, qui pourrait venir d'une version plus ancienne du jeu.
+	cands.append("res://web")
+	# Projet lancé depuis l'éditeur : le dossier web/ du dépôt, à côté du projet Godot.
 	var res_dir := ProjectSettings.globalize_path("res://")
 	if res_dir != "":
 		cands.append(res_dir.path_join("../web").simplify_path())
-		cands.append(res_dir.path_join("web"))
+	cands.append(OS.get_executable_path().get_base_dir().path_join("web"))
 	for d in cands:
 		if FileAccess.file_exists(d.path_join("index.html")) and FileAccess.file_exists(d.path_join("js/app.js")):
 			return d

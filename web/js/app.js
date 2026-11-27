@@ -1,6 +1,6 @@
 import { Net } from './net.js';
 import { Board } from './board.js';
-import { renderCard, loadCardImages, cardName, powerText, rankOf } from './cards.js';
+import { renderCard, loadCardImages, cardName, powerText, rankOf, cardImageCount } from './cards.js';
 import { SEAT_COLORS, TEAM_NAMES, BASE, isHome, partnerOf, teamOf } from './constants.js';
 import { sfx, unlockAudio, isSoundEnabled, setSoundEnabled } from './sound.js';
 
@@ -265,17 +265,33 @@ function forgetSent() {
   ui.gameSerial++;
 }
 
+/**
+ * La partie a bougé : on oublie la carte et le pion choisis… sauf pendant l'échange, où les quatre joueurs
+ * choisissent en même temps. Quand un autre joueur (ou un bot) donne sa carte, ma main ne change pas : la carte
+ * que je suis en train de choisir reste choisie jusqu'à ce que je la donne.
+ */
+function updateSelection(prev) {
+  const g = S.game;
+  const me = S.me;
+  const stillExchanging =
+    prev?.phase === 'exchange' &&
+    g.phase === 'exchange' &&
+    prev.dealNo === g.dealNo &&
+    me &&
+    !me.exchangeCard &&
+    ui.sentExchangeDeal !== g.dealNo;
+  if (!stillExchanging || !me.hand.includes(ui.selectedCard)) ui.selectedCard = null;
+  ui.selectedPawn = null;
+  ui.hoverPawn = ui.hoverTarget = null;
+}
+
 function afterState(prev) {
   const g = S.game;
   if (!g) {
     ui.winShownFor = null;
     return;
   }
-  if (!prev || prev.version !== g.version) {
-    ui.selectedCard = null;
-    ui.selectedPawn = null;
-    ui.hoverCard = ui.hoverPawn = ui.hoverTarget = null;
-  }
+  if (!prev || prev.version !== g.version) updateSelection(prev);
   const seat = mySeat();
   // Nouvelle donne : qui commencera (le premier joueur tourne à chaque donne) et paquet rebattu.
   if (g.phase === 'exchange' && (!prev || prev.dealNo !== g.dealNo)) {
@@ -445,19 +461,23 @@ async function copyText(text, what) {
 // ------------------------------------------------------------------------ salon
 function renderLobby() {
   const room = S.room;
-  $('#lobby-code').textContent = room.code;
-  $('#invite-web').textContent = webInviteLink(room.code);
-  $('#invite-godot').textContent = godotAddress();
-  $('#invite-hint').textContent = S.serverInfo.publicUrl
+  // Textes réécrits seulement s'ils changent : sinon l'arrivée d'un joueur effacerait la sélection en cours.
+  const setText = (sel, t) => {
+    if (changed($(sel), t)) $(sel).textContent = t;
+  };
+  setText('#lobby-code', room.code);
+  setText('#invite-web', webInviteLink(room.code));
+  setText('#invite-godot', godotAddress());
+  setText('#invite-hint', S.serverInfo.publicUrl
     ? `Lien Internet (tunnel cloudflared) : il marche tant que ${S.serverInfo.host === 'godot' ? "le jeu Godot de l'hôte" : 'la fenêtre du serveur'} reste ouvert${S.serverInfo.host === 'godot' ? '' : 'e'}, et change à chaque lancement.`
     : isLocalPage() && !SERVER
       ? S.serverInfo.lanUrls.length
         ? `Ce lien marche pour les joueurs sur le même Wi-Fi. Pour jouer par Internet, ${S.serverInfo.host === 'godot' ? "ouvre l'accès Internet dans le jeu Godot" : 'lance jouer-en-ligne.bat'}.`
         : 'Pour inviter des amis, lance jouer-en-ligne.bat (Internet) ou jouer-en-local.bat (même Wi-Fi).'
-      : '';
+      : '');
   const host = room.youAreHost;
   const order = [0, 2, 1, 3];
-  $('#lobby-seats').innerHTML = order
+  const seatsHtml = order
     .map((s) => {
       const st = room.seats[s];
       const col = SEAT_COLORS[s];
@@ -489,9 +509,10 @@ function renderLobby() {
       </div>`;
     })
     .join('');
+  if (changed($('#lobby-seats'), seatsHtml)) $('#lobby-seats').innerHTML = seatsHtml;
 
   const o = room.options;
-  $('#lobby-options').innerHTML = host
+  const optionsHtml = host
     ? `<label class="opt"><input type="checkbox" id="opt-seven" ${o.sevenEatsTeam ? 'checked' : ''}>
          <span><b>Le 7 mange aussi les pions de ton équipe</b><small>Décoché : le 7 ne mange que les adversaires qu'il croise.</small></span></label>
        <div class="opt-group"><b>Si aucune carte n'est jouable, le joueur défausse…</b>
@@ -510,6 +531,7 @@ function renderLobby() {
        <div class="opt"><span><b>Joueur bloqué : il défausse ${o.blockedHand !== 'one' ? "toute sa main s'il n'a aucun pion en jeu, sinon une carte" : 'une carte'}</b></span></div>
        <div class="opt"><span><b>Distribution : ${o.dealMode !== 'five' ? '5, puis 4, puis 4 cartes' : 'toujours 5 cartes'}</b></span></div>
        <div class="opt"><span><b>${o.jokers ? 'Avec 2 jokers (sortir ou avancer de 18, puis piocher et rejouer)' : 'Sans jokers'}</b></span></div>`;
+  if (changed($('#lobby-options'), optionsHtml)) $('#lobby-options').innerHTML = optionsHtml;
 
   const free = room.seats.filter((s) => s.kind === 'empty').length;
   $('#btn-start').classList.toggle('hidden', !host);
@@ -633,10 +655,11 @@ function renderCenter() {
 
 function renderHand() {
   const hand = $('#hand');
-  hand.textContent = '';
   const g = S.game;
   const me = S.me;
   if (!me) {
+    if (!changed(hand, 'spectateur')) return;
+    hand.textContent = '';
     const p = document.createElement('p');
     p.className = 'muted';
     p.textContent = 'Tu regardes la partie en spectateur.';
@@ -647,14 +670,22 @@ function renderHand() {
   const playable = new Set(acts.filter((a) => a.card && a.type !== 'discard').map((a) => a.card));
   const discardMode = acts[0]?.type === 'discard';
   const exchanging = g.phase === 'exchange' && !me.exchangeCard && ui.sentExchangeDeal !== g.dealNo;
-  for (const c of me.hand) {
-    const el = renderCard(c);
-    if (exchanging || discardMode) el.classList.add('pickable');
-    else if (isMyTurn() && !g.seven) el.classList.add(playable.has(c) ? 'playable' : 'dim');
-    else if (g.seven && g.seven.card === c && g.turn === mySeat()) el.classList.add('selected');
-    if (me.exchangeCard === c) el.classList.add('given');
-    if (ui.selectedCard === c) el.classList.add('selected');
+  const cards = me.hand.map((c) => {
+    const cls = [];
+    if (exchanging || discardMode) cls.push('pickable');
+    else if (isMyTurn() && !g.seven) cls.push(playable.has(c) ? 'playable' : 'dim');
+    else if (g.seven && g.seven.card === c && g.turn === mySeat()) cls.push('selected');
+    if (me.exchangeCard === c) cls.push('given');
+    if (ui.selectedCard === c) cls.push('selected');
     const badge = me.received === c && g.phase === 'play' ? 'reçue' : me.drawn === c ? 'piochée' : '';
+    return { c, cls, badge };
+  });
+  // Main inchangée (ex. un autre joueur vient de donner sa carte) : on garde les cartes affichées.
+  if (!changed(hand, JSON.stringify([cards, cardImageCount()]))) return;
+  hand.textContent = '';
+  for (const { c, cls, badge } of cards) {
+    const el = renderCard(c);
+    el.classList.add(...new Set(cls));
     if (badge) {
       const b = document.createElement('span');
       b.className = `c-badge${badge === 'piochée' ? ' drawn' : ''}`;
@@ -675,6 +706,17 @@ function renderHand() {
   }
 }
 
+/**
+ * Vrai si ce qu'un élément doit afficher a changé depuis la dernière fois (et le retient). Sinon on ne le
+ * redessine pas : un état reçu pendant un clic (un autre joueur qui donne sa carte, par exemple) ne recrée
+ * plus la carte ou le bouton entre l'appui et le relâchement, ce qui faisait perdre le clic.
+ */
+function changed(el, sig) {
+  if (el.tockSig === sig) return false;
+  el.tockSig = sig;
+  return true;
+}
+
 function button(label, onClick, kind = '') {
   const b = document.createElement('button');
   b.type = 'button';
@@ -693,10 +735,10 @@ function renderPrompt() {
   const seat = mySeat();
   const text = $('#prompt-text');
   const box = $('#prompt-actions');
-  box.textContent = '';
   let html = '';
   let mine = false;
-  const add = (...b) => b.forEach((x) => box.appendChild(x));
+  const btns = [];
+  const add = (label, onClick, kind = '') => btns.push({ label, onClick, kind });
 
   if (g.phase === 'over') {
     html = `Victoire de l'équipe ${who(g.winner)} &amp; ${who(g.winner + 2)} !`;
@@ -708,7 +750,7 @@ function renderPrompt() {
     else {
       mine = true;
       html = `Choisis une carte à donner à ton partenaire ${who(partnerOf(seat))}.${next}`;
-      if (ui.selectedCard) add(button(`Donner ${cardName(ui.selectedCard)}`, () => giveCard(ui.selectedCard), 'primary'));
+      if (ui.selectedCard) add(`Donner ${cardName(ui.selectedCard)}`, () => giveCard(ui.selectedCard), 'primary');
     }
   } else if (g.turn !== seat) {
     html = `Au tour de ${who(g.turn)}${g.seven ? ' (répartit son 7)' : ''}…`;
@@ -722,7 +764,7 @@ function renderPrompt() {
         ? `Reste <b>${g.seven.remaining}</b> pas : clique sur la case d’arrivée (le chiffre = nombre de pas).`
         : `7 en cours : il reste <b>${g.seven.remaining}</b> pas à répartir. Clique sur un pion.`;
       const cancel = acts.find((a) => a.type === 'seven_cancel');
-      if (cancel) add(button('Annuler le 7', () => act(cancel), 'ghost'));
+      if (cancel) add('Annuler le 7', () => act(cancel), 'ghost');
     } else if (g.replay && !ui.selectedCard) {
       // Après un joker : rejouer tout de suite, ou garder ses cartes pour plus tard.
       const drew = me.drawn ? ` Tu as pioché : <b>${esc(cardName(me.drawn))}</b>.` : '';
@@ -731,10 +773,10 @@ function renderPrompt() {
         : `Joker !${drew} Aucune carte n'est jouable pour l'instant : garde-les pour plus tard.`;
     } else if (acts[0]?.type === 'discard_all') {
       html = 'Aucune carte jouable…';
-      add(button('Défausser ma main', () => act(acts[0]), 'primary'));
+      add('Défausser ma main', () => act(acts[0]), 'primary');
     } else if (acts[0]?.type === 'discard') {
       html = 'Aucune carte jouable : choisis une carte à défausser.';
-      if (ui.selectedCard) add(button(`Défausser ${cardName(ui.selectedCard)}`, () => act(acts.find((a) => a.card === ui.selectedCard)), 'primary'));
+      if (ui.selectedCard) add(`Défausser ${cardName(ui.selectedCard)}`, () => act(acts.find((a) => a.card === ui.selectedCard)), 'primary');
     } else if (!ui.selectedCard) {
       html = 'À toi de jouer ! Choisis une carte.';
     } else {
@@ -753,9 +795,13 @@ function renderPrompt() {
     }
     // Après un joker, on peut toujours garder ses cartes pour plus tard (sauf au milieu d'un 7).
     const pass = !g.seven && acts.find((a) => a.type === 'pass');
-    if (pass) add(button('Rejouer plus tard', () => act(pass), acts.length === 1 ? 'primary' : ''));
+    if (pass) add('Rejouer plus tard', () => act(pass), acts.length === 1 ? 'primary' : '');
   }
-  text.innerHTML = html;
+  if (changed(text, html)) text.innerHTML = html;
+  if (changed(box, JSON.stringify(btns.map((b) => [b.label, b.kind])))) {
+    box.textContent = '';
+    for (const b of btns) box.appendChild(button(b.label, b.onClick, b.kind));
+  }
   $('#prompt').classList.toggle('mine', mine);
 }
 
@@ -811,6 +857,7 @@ function renderWin() {
   $('#win-title').textContent = seat === null ? 'Partie terminée' : teamOf(seat) === team ? 'Victoire !' : 'Défaite…';
   $('#win-sub').textContent = `L'équipe ${seatName(team)} & ${seatName(team + 2)} a rentré ses 8 pions.`;
   const box = $('#win-actions');
+  if (!changed(box, S.room.youAreHost ? 'hôte' : 'invité')) return;
   box.textContent = '';
   if (S.room.youAreHost) {
     box.appendChild(button('Rejouer', () => send({ t: 'start' }), 'primary'));
@@ -822,7 +869,7 @@ function renderWin() {
     box.appendChild(p);
   }
   box.appendChild(button('Voir le plateau', () => {
-    ui.winShownFor = `${ui.gameSerial}:${g.version}:closed`;
+    ui.winShownFor = `${ui.gameSerial}:${S.game.version}:closed`;
     renderWin();
   }, 'ghost'));
 }

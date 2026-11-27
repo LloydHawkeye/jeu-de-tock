@@ -17,18 +17,28 @@ Les deux versions parlent le même protocole : un joueur sur le web et un joueur
 
 ### Avec le jeu Godot (il héberge lui-même, sans Node)
 
-1. Ouvre `godot/project.godot` dans **Godot 4.6** et lance le projet (F5).
+1. Lance `Tock.exe` (le jeu exporté, voir plus bas), ou ouvre `godot/project.godot` dans **Godot 4.6** et lance le projet (F5).
 2. Entre ton nom, laisse cochée **« Ouvrir l'accès par Internet (cloudflared) »** et clique sur **« Héberger une partie »**.
 3. Le salon affiche le code de la partie et deux liens avec un bouton **Copier** :
    - **Navigateur** (`https://xxx.trycloudflare.com/?room=CODE`) : les amis l'ouvrent, rien à installer ;
    - **Jeu Godot** (`wss://xxx.trycloudflare.com/ws`) : les amis qui ont le jeu collent le lien (ou cette adresse) dans « Rejoindre une partie », avec le code, puis cliquent sur « Rejoindre ».
 4. Garde le jeu ouvert pendant la partie : c'est lui le serveur. Le lien change à chaque lancement.
 
-Il faut [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) pour l'accès par Internet (`winget install --id Cloudflare.cloudflared`). Ce tunnel « rapide » est un service gratuit de Cloudflare, sans garantie : quand il est saturé ou refuse les demandes, le jeu l'explique dans le salon et réessaie tout seul (après 30 s, puis 60 s), et le bouton « Réessayer maintenant » relance un essai. Sans lui, ou en décochant la case, les liens marchent pour les joueurs sur le **même Wi-Fi**. Autorise Godot si le pare-feu Windows le demande. Le jeu sert aussi le client web (dossier `web/`, trouvé à côté du projet ou de l'exécutable exporté).
+Il faut [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) pour l'accès par Internet (`winget install --id Cloudflare.cloudflared`). Ce tunnel « rapide » est un service gratuit de Cloudflare, sans garantie : quand il est saturé ou refuse les demandes, le jeu l'explique dans le salon et réessaie tout seul (après 30 s, puis 60 s), et le bouton « Réessayer maintenant » relance un essai. Sans lui, ou en décochant la case, les liens marchent pour les joueurs sur le **même Wi-Fi**. Autorise Godot si le pare-feu Windows le demande. Le jeu sert aussi le client web aux amis qui jouent dans un navigateur : lancé depuis l'éditeur, il prend le dossier `web/` du dépôt ; exporté, il l'a déjà dans l'exe.
 
-**Plein écran** : bouton « Plein écran » ou touche **F11** (Alt+Entrée marche aussi).
+**Plein écran** : bouton « Plein écran » ou touche **F11** (Alt+Entrée marche aussi). **Quitter le jeu** : bouton en bas de l'accueil (si le jeu héberge des parties, il demande d'abord confirmation, car elles s'arrêtent pour tout le monde).
 
 **Son** : les deux versions ont les mêmes petits effets sonores (à toi de jouer, pas des pions, pion mangé, échange, pion rentré, victoire), fabriqués par le jeu sans fichier audio. Bouton 🔊 en haut de la partie sur le web, « Son : activé / coupé » dans Godot (le choix est retenu).
+
+### Le jeu Godot en un seul fichier (Tock.exe)
+
+Pour jouer sans l'éditeur, ou donner le jeu à des amis : dans Godot, **Projet > Exporter…**, préréglage **« Windows Desktop »**, puis **Exporter le projet**. On obtient `build/Tock.exe` : **ce fichier seul suffit**, il contient le jeu et le client web (le module `godot/addons/tock_export` l'y ajoute à chaque export). La même chose en ligne de commande :
+
+```powershell
+& "C:\chemin\vers\Godot_v4.6-stable_win64_console.exe" --headless --path godot --export-release "Windows Desktop" ../build/Tock.exe
+```
+
+Il faut les modèles d'export de Godot 4.6, à installer une fois depuis le menu **Éditeur** de Godot. L'exe n'est pas signé : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur » ; cliquer sur « Informations complémentaires » puis « Exécuter quand même ». Après une modification du jeu, il faut refaire l'export.
 
 ### Avec le serveur Node (version web seule)
 

@@ -33,8 +33,8 @@ const REASONS := {
 }
 const NO_WEB_PAGE := """<!doctype html><meta charset="utf-8"><title>Tock</title>
 <body style="font-family:sans-serif;background:#123326;color:#eef5ef;padding:2em">
-<h1>Tock</h1><p>Cette partie est hébergée par le jeu Godot, mais le dossier <code>web</code> du client
-web est introuvable à côté du jeu. Les joueurs Godot peuvent quand même se connecter avec l'adresse
+<h1>Tock</h1><p>Cette partie est hébergée par le jeu Godot, mais ce jeu ne contient pas le client web
+(il a été exporté sans le module addons/tock_export). Les joueurs Godot peuvent quand même se connecter avec l'adresse
 <code>wss://…/ws</code> (ou <code>ws://…/ws</code> sur le même Wi-Fi).</p></body>"""
 
 
