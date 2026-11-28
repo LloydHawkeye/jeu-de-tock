@@ -42,17 +42,25 @@ async function serveStatic(req, res, webRoot) {
     return res.end('ok');
   }
   if (url.pathname === '/api/cards') {
-    // Liste des images de cartes personnalisées déposées dans web/assets/cards/.
-    let files = [];
-    try {
-      files = (await fs.readdir(path.join(webRoot, 'assets', 'cards'))).filter((f) =>
-        IMAGE_EXT.has(path.extname(f).toLowerCase()),
-      );
-    } catch {
-      /* dossier absent : cartes dessinées par le jeu */
+    // Images de cartes personnalisées déposées dans web/assets/cards/, et celles d'une autre langue dans un
+    // sous-dossier (web/assets/cards/en/) : elles remplacent les premières carte par carte.
+    const list = async (dir) => {
+      try {
+        return (await fs.readdir(dir, { withFileTypes: true }))
+          .filter((d) => d.isFile() && IMAGE_EXT.has(path.extname(d.name).toLowerCase()))
+          .map((d) => d.name);
+      } catch {
+        return []; // dossier absent : cartes dessinées par le jeu
+      }
+    };
+    const cardsDir = path.join(webRoot, 'assets', 'cards');
+    const langs = {};
+    for (const lang of ['en']) {
+      const files = await list(path.join(cardsDir, lang));
+      if (files.length) langs[lang] = { base: `/assets/cards/${lang}/`, files };
     }
     res.writeHead(200, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
-    return res.end(JSON.stringify({ base: '/assets/cards/', files }));
+    return res.end(JSON.stringify({ base: '/assets/cards/', files: await list(cardsDir), langs }));
   }
 
   let rel;

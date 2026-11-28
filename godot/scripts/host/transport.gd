@@ -270,7 +270,13 @@ func _serve(c: Conn, method: String, path: String) -> void:
 		_reply(c, 200, "text/plain", "ok".to_utf8_buffer(), head_only)
 		return
 	if path == "/api/cards":
-		_reply(c, 200, "application/json", JSON.stringify({"base": "/assets/cards/", "files": card_files()}, "", false).to_utf8_buffer(), head_only)
+		# Images d'une autre langue (assets/cards/en/) : elles remplacent les premières carte par carte.
+		var langs := {}
+		for lang in ["en"]:
+			var lf := card_files("assets/cards/" + lang)
+			if not lf.is_empty():
+				langs[lang] = {"base": "/assets/cards/%s/" % lang, "files": lf}
+		_reply(c, 200, "application/json", JSON.stringify({"base": "/assets/cards/", "files": card_files(), "langs": langs}, "", false).to_utf8_buffer(), head_only)
 		return
 	if web_root == "":
 		if path == "/" or path == "/index.html":
@@ -312,11 +318,11 @@ static func percent_decode(s: String) -> String:
 
 
 ## Images de cartes personnalisées déposées dans web/assets/cards/.
-func card_files() -> Array:
+func card_files(sub := "assets/cards") -> Array:
 	var out := []
 	if web_root == "":
 		return out
-	var dir := DirAccess.open(web_root.path_join("assets/cards"))
+	var dir := DirAccess.open(web_root.path_join(sub))
 	if dir == null:
 		return out
 	for f in dir.get_files():

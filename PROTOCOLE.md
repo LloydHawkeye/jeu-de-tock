@@ -14,7 +14,7 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Le même proto
 | `sit` | `seat` (0 à 3) | Prend une place libre (dans le salon) ou la place d'un bot (en cours de partie). |
 | `add_bot` / `clear_seat` | `seat` | Hôte, dans le salon : ajoute un bot (niveau moyen) ou libère une place. |
 | `bot_level` | `seat`, `level: 'facile'\|'moyen'\|'fort'` | Hôte, dans le salon : niveau du bot de cette place. |
-| `options` | `options: {blockedHand: 'one'\|'all', sevenEatsTeam: bool, dealMode: 'classic'\|'five', jokers: bool}` | Hôte, dans le salon. `blockedHand: 'all'` (défaut) : un joueur bloqué défausse toute sa main seulement s'il ne peut plus jouer de la donne (aucun pion sur la piste), sinon une carte ; `'one'` : toujours une carte. `dealMode: 'classic'` (défaut) : 5, 4, 4 ; `'five'` : toujours 5 cartes (donnes 5, 5 puis 3). `jokers: true` : 2 jokers en plus dans le paquet (non par défaut). |
+| `options` | `options: {blockedHand: 'one'\|'all', sevenEatsTeam: bool, dealMode: 'classic'\|'five', jokers: bool, eater: '7'\|'K', swapOwn: bool}` | Hôte, dans le salon. `blockedHand: 'all'` (défaut) : un joueur bloqué défausse toute sa main seulement s'il ne peut plus jouer de la donne (aucun pion sur la piste), sinon une carte ; `'one'` : toujours une carte. `dealMode: 'classic'` (défaut) : 5, 4, 4 ; `'five'` : toujours 5 cartes (donnes 5, 5 puis 3). `jokers: true` : 2 jokers en plus dans le paquet (non par défaut). `eater: '7'` (défaut) : le 7 mange tous les pions sur son passage ; `'K'` : le Roi (règle classique), le 7 ne mange alors qu'à l'arrivée. `sevenEatsTeam` s'applique à la carte qui mange tout. `swapOwn: true` : le Valet peut aussi échanger deux de ses propres pions (non par défaut). |
 | `start` | — | Hôte : lance la partie (les places vides deviennent des bots). Sert aussi pour la revanche. |
 | `to_lobby` | — | Hôte, partie terminée : retour au salon. |
 | `exchange` | `card` | Phase d'échange : carte donnée au partenaire. |
@@ -39,7 +39,7 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Le même proto
 ```jsonc
 {
   "code": "K7QX2", "status": "lobby" | "playing" | "finished",
-  "options": { "blockedHand": "all", "sevenEatsTeam": true, "dealMode": "classic", "jokers": false },
+  "options": { "blockedHand": "all", "sevenEatsTeam": true, "dealMode": "classic", "jokers": false, "eater": "7", "swapOwn": false },
   "youAreHost": true, "yourSeat": 0,
   "seats": [ { "kind": "human" | "bot" | "empty", "name": "Ginette", "connected": true,
                "isYou": true, "isHost": true, "autopilot": false,
@@ -65,7 +65,8 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Le même proto
   "deckCount": 14, "deckSize": 52,   // cartes restant dans le paquet / paquet complet (54 avec les jokers)
   "winner": 0 | 1 | null,            // équipe 0 = places 0 et 2, équipe 1 = places 1 et 3
   "events": [ ... ],                 // ce qui vient de se passer (pour animer)
-  "log": [ { "seat": 2, "text": "Ginette joue le 7 : avance de 3 et mange Marcel (reste 4)." } ]
+  "log": [ { "seat": 2, "text": "Ginette joue le 7 : avance de 3 et mange Marcel (reste 4).",
+             "m": { "tpl": "{0} joue le 7 : {1} (reste {2}).", "args": ["{p2}", { "tpl": "{0} et mange {1}", "args": [{ "tpl": "avance de {0}", "args": ["3"] }, "{p1}"] }, "4"] } } ]
 }
 ```
 
@@ -99,5 +100,7 @@ Les cartes sont notées `rang + couleur` : rangs `A 2 … 10 J Q K`, couleurs `S
 ## HTTP
 
 - `GET /` : le client web.
-- `GET /api/cards` : `{base: "/assets/cards/", files: [...]}`, la liste des images de cartes personnalisées.
+- `GET /api/cards` : `{base: "/assets/cards/", files: [...], langs: {en: {base: "/assets/cards/en/", files: [...]}}}`, la liste des images de cartes personnalisées, et celles de chaque autre langue (elles remplacent les premières carte par carte).
+
+**Langues.** Chaque ligne du journal porte, en plus de son texte français (`text`), un message traduisible `m` : un modèle français (`tpl`, avec `{0}`, `{1}`… et `{pN}` pour le nom du joueur N) et ses valeurs (`args` : texte gardé tel quel, ou message à traduire lui aussi). Le client l'affiche dans la langue du joueur avec le dictionnaire `web/i18n/en.json`. Les erreurs (`message`) et les messages de la table (discussion, `system: true`) restent en français : le client les reconnaît grâce aux modèles du dictionnaire (« {0} a rejoint la table. »).
 - `GET /health` : renvoie `ok`.

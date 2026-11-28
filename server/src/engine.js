@@ -54,12 +54,22 @@ export const POWERS = Object.freeze({
 export const DEFAULT_OPTIONS = Object.freeze({
   /** 'all' : un joueur bloqué qui ne peut plus jouer de la donne défausse toute sa main ; 'one' : une carte. */
   blockedHand: 'all',
-  /** true : le 7 mange tous les pions sur son passage, y compris ceux de son équipe. */
+  /**
+   * true : la carte qui mange tout sur son passage (le 7, ou le Roi avec eater: 'K') mange aussi les pions de
+   * son équipe (les siens et ceux du partenaire) ; false : seulement les adversaires qu'elle croise.
+   */
   sevenEatsTeam: true,
   /** 'classic' : donnes de 5, 4, 4 cartes ; 'five' : toujours 5 cartes (la dernière donne du paquet en a moins). */
   dealMode: 'classic', // 5, 4, 4 ; 'five' : « toujours 5 cartes » (5, 5 puis 3)
   /** true : 2 jokers en plus dans le paquet (sortir ou avancer de 18, puis piocher et rejouer). */
   jokers: false,
+  /**
+   * Carte qui mange tous les pions sur son passage : '7' (variante de la table) ; 'K' : le Roi, comme dans la
+   * règle classique (le 7 mange alors seulement à l'arrivée de chaque pion, comme les autres cartes).
+   */
+  eater: '7',
+  /** true : le Valet peut aussi échanger deux de ses propres pions (rien ne bouge : ça revient à passer). */
+  swapOwn: false,
 });
 
 export class RuleError extends Error {
@@ -91,6 +101,8 @@ export function normalizeOptions(o = {}) {
     sevenEatsTeam: !(o && o.sevenEatsTeam === false),
     dealMode: o && o.dealMode === 'five' ? 'five' : 'classic',
     jokers: !!(o && o.jokers === true),
+    eater: o && o.eater === 'K' ? 'K' : '7',
+    swapOwn: !!(o && o.swapOwn === true),
   };
 }
 
@@ -113,20 +125,32 @@ export function sortHand(hand) {
   return hand.slice().sort((a, b) => cardOrder(a) - cardOrder(b));
 }
 
+/**
+ * Message traduisible (journal, discussion, erreurs) : modèle français ({0}, {1}… ; {pN} = nom du joueur N,
+ * remplacé par le client) et ses valeurs : texte gardé tel quel, ou message à traduire lui aussi.
+ * Le client l'affiche dans la langue du joueur ; msgText en donne le texte français.
+ */
+export const msg = (tpl, ...args) => ({ tpl, args });
+
+export function msgText(m) {
+  if (m === null || typeof m !== 'object') return String(m ?? '');
+  return m.tpl.replace(/\{(\d+)\}/g, (_, k) => msgText(m.args[Number(k)]));
+}
+
 function rankWord(rank) {
   switch (rank) {
     case JOKER:
-      return 'un Joker';
+      return msg('un Joker');
     case 'A':
-      return 'un As';
+      return msg('un As');
     case 'J':
-      return 'un Valet';
+      return msg('un Valet');
     case 'Q':
-      return 'une Dame';
+      return msg('une Dame');
     case 'K':
-      return 'un Roi';
+      return msg('un Roi');
     default:
-      return `un ${rank}`;
+      return msg('un {0}', rank);
   }
 }
 
@@ -183,6 +207,7 @@ export const teamDone = (b, s) => allHome(b, s) && allHome(b, partnerOf(s));
  * mode : 'normal'   → saute les pions, mange seulement à l'arrivée (jamais son propre pion) ;
  *        'sevenAll' → mange TOUS les pions croisés et celui de la case d'arrivée ;
  *        'sevenOpp' → mange les adversaires croisés, arrivée comme un coup normal.
+ * (« seven » : la carte qui mange tout, le 7 ; ou le Roi avec la règle classique, voir eatMode.)
  * Un pion protégé (fraîchement sorti) bloque toujours le passage.
  */
 function walkTrack(b, occ, s, from, n, dir, mode, landsHere) {
@@ -291,12 +316,18 @@ export function applySim(b, s, i, res, entering = false) {
   b.fresh[s][i] = entering;
 }
 
-/** Valet : un de ses pions contre un pion d'une autre couleur, tous deux sur l'anneau et non protégés. */
-export function canSwap(b, s, i, os, oi) {
-  if (s === os) return false;
+/**
+ * Valet : un de ses pions contre un pion d'une autre couleur, tous deux sur l'anneau. Le pion visé ne doit pas
+ * être protégé ; le sien peut l'être (un pion qui vient de sortir peut partir par un échange : il perd alors sa
+ * protection, et le pion échangé arrive sur la case départ sans protection).
+ * own (option swapOwn) : aussi contre un autre de ses propres pions (rien ne bouge, ils sont identiques), aucun
+ * des deux n'étant protégé (sinon l'échange ne ferait qu'enlever la protection).
+ */
+export function canSwap(b, s, i, os, oi, own = false) {
+  if (s === os && (!own || i === oi || b.fresh[s][i])) return false;
   const a = b.pawns[s][i];
   const c = b.pawns[os][oi];
-  return isTrack(a) && isTrack(c) && !b.fresh[s][i] && !b.fresh[os][oi];
+  return isTrack(a) && isTrack(c) && !b.fresh[os][oi];
 }
 
 export function applySwap(b, s, i, os, oi) {
@@ -315,10 +346,16 @@ export function applyActionToBoard(b, a) {
 }
 
 // ---------------------------------------------------------------------------
-// Le 7 : divisible, doit être joué en entier, mange tout sur son passage
+// Le 7 : divisible entre plusieurs pions différents (chaque pion au plus une fois), doit être joué en
+// entier ; il mange tout sur son passage, sauf avec la règle classique où c'est le Roi qui mange.
 // ---------------------------------------------------------------------------
 
-export const sevenMode = (opts) => (opts.sevenEatsTeam ? 'sevenAll' : 'sevenOpp');
+/** Façon de manger de la carte qui mange tout sur son passage (le 7, ou le Roi avec eater: 'K'). */
+export const eatMode = (opts) => (opts.sevenEatsTeam ? 'sevenAll' : 'sevenOpp');
+/** Le 7 mange tout sur son passage ; avec la règle classique (le Roi mange), il mange à l'arrivée. */
+export const sevenMode = (opts) => (opts.eater === 'K' ? 'normal' : eatMode(opts));
+/** Façon d'avancer d'une carte simple : le Roi mange tout sur son passage avec la règle classique. */
+const moveMode = (card, opts) => (cardRank(card) === 'K' && opts?.eater === 'K' ? eatMode(opts) : 'normal');
 const isUsed = (used, s, i) => used.some(([us, ui]) => us === s && ui === i);
 
 /** Peut-on encore répartir `remaining` pas (chaque pion au plus une fois) ? */
@@ -409,9 +446,10 @@ export function cardActions(state, seat, card) {
     }
   }
   if (pw.move) {
+    const mode = moveMode(card, state.options);
     for (let i = 0; i < PAWNS; i++) {
       // Quand le compte tombe juste, deux coups : entrer dans la maison, ou passer devant (clé « |piste »).
-      for (const { res, piste } of forwardOptions(b, cs, i, pw.move, 'normal'))
+      for (const { res, piste } of forwardOptions(b, cs, i, pw.move, mode))
         out.push({
           key: `move|${card}|${ref(cs, i)}${piste ? '|piste' : ''}`,
           type: 'move',
@@ -442,14 +480,14 @@ export function cardActions(state, seat, card) {
     for (let i = 0; i < PAWNS; i++)
       for (let os = 0; os < SEATS; os++)
         for (let oi = 0; oi < PAWNS; oi++)
-          if (canSwap(b, cs, i, os, oi))
+          if (canSwap(b, cs, i, os, oi, !!state.options?.swapOwn))
             out.push({
               key: `swap|${card}|${ref(cs, i)}|${ref(os, oi)}`,
               type: 'swap',
               card,
               pawn: [cs, i],
               with: [os, oi],
-              label: `Échanger avec un pion de {p${os}}`,
+              label: os === cs ? 'Échanger deux de ses pions (rien ne bouge)' : `Échanger avec un pion de {p${os}}`,
             });
   }
   if (pw.seven) {
@@ -494,8 +532,9 @@ export function legalActions(state, seat) {
 // Déroulement de la partie
 // ---------------------------------------------------------------------------
 
-function addLog(state, seat, text) {
-  state.log.push({ seat, text });
+/** Ligne du journal : texte français, et message traduisible (m) pour les clients. */
+function addLog(state, seat, m) {
+  state.log.push({ seat, text: msgText(m), m });
   if (state.log.length > 300) state.log.splice(0, state.log.length - 300);
 }
 
@@ -557,7 +596,7 @@ function startDeal(state) {
   addLog(
     state,
     null,
-    `Donne n°${state.dealNo} : ${n} cartes chacun (donneur : {p${state.dealer}}). Échangez une carte avec votre partenaire.`,
+    msg('Donne n°{0} : {1} cartes chacun (donneur : {2}). Échangez une carte avec votre partenaire.', String(state.dealNo), String(n), `{p${state.dealer}}`),
   );
 }
 
@@ -578,7 +617,7 @@ export function chooseExchange(state, seat, card) {
     state.phase = 'play';
     state.turn = (state.dealer + 1) % SEATS;
     state.events.push({ type: 'exchange' });
-    addLog(state, null, `Cartes échangées. {p${state.turn}} commence.`);
+    addLog(state, null, msg('Cartes échangées. {0} commence.', `{p${state.turn}}`));
   }
   state.version++;
 }
@@ -599,7 +638,7 @@ function checkWin(state) {
       state.turn = null;
       state.seven = null;
       state.events.push({ type: 'win', team: state.winner });
-      addLog(state, null, `Victoire de l'équipe {p${s}} et {p${partnerOf(s)}} !`);
+      addLog(state, null, msg("Victoire de l'équipe {0} et {1} !", `{p${s}}`, `{p${partnerOf(s)}}`));
       return true;
     }
   }
@@ -622,8 +661,8 @@ function jokerDraw(state, seat) {
     state,
     seat,
     card
-      ? `{p${seat}} pioche une carte et peut rejouer tout de suite ou plus tard.`
-      : `Le paquet est vide : {p${seat}} ne pioche rien, mais peut rejouer tout de suite ou plus tard.`,
+      ? msg('{0} pioche une carte et peut rejouer tout de suite ou plus tard.', `{p${seat}}`)
+      : msg('Le paquet est vide : {0} ne pioche rien, mais peut rejouer tout de suite ou plus tard.', `{p${seat}}`),
   );
 }
 
@@ -643,15 +682,15 @@ function endTurn(state) {
 }
 
 function moveText(seat, cs, a) {
-  let t = '';
-  if (a.type === 'enter') t = 'sort un pion';
-  else if (a.steps < 0) t = `recule de ${-a.steps}`;
-  else t = `avance de ${a.steps}`;
-  if (cs !== seat) t += ` (pion de {p${cs}})`;
-  if (isHome(a.to)) t += ' et rentre à la maison';
-  else if (a.key.endsWith('|piste')) t += ' en passant devant sa maison';
-  if (a.captures.length) t += ` et mange ${a.captures.map(([s]) => `{p${s}}`).join(', ')}`;
-  return t;
+  let m;
+  if (a.type === 'enter') m = msg('sort un pion');
+  else if (a.steps < 0) m = msg('recule de {0}', String(-a.steps));
+  else m = msg('avance de {0}', String(a.steps));
+  if (cs !== seat) m = msg('{0} (pion de {1})', m, `{p${cs}}`);
+  if (isHome(a.to)) m = msg('{0} et rentre à la maison', m);
+  else if (a.key.endsWith('|piste')) m = msg('{0} en passant devant sa maison', m);
+  if (a.captures.length) m = msg('{0} et mange {1}', m, a.captures.map(([s]) => `{p${s}}`).join(', '));
+  return m;
 }
 
 /** Joue le coup identifié par `key` pour le joueur `seat`. Lève RuleError si le coup est illégal. */
@@ -672,7 +711,7 @@ export function applyAction(state, seat, key) {
       applySim(b, s, i, a, a.type === 'enter');
       state.events.push({ type: 'move', pawn: a.pawn, from, path: a.path });
       a.captures.forEach((c, k) => state.events.push({ type: 'capture', pawn: c, from: capFrom[k] }));
-      addLog(state, seat, `{p${seat}} joue ${rankWord(cardRank(a.card))} : ${moveText(seat, s, a)}.`);
+      addLog(state, seat, msg('{0} joue {1} : {2}.', `{p${seat}}`, rankWord(cardRank(a.card)), moveText(seat, s, a)));
       if (cardRank(a.card) === JOKER) {
         // Le joker ne termine pas le tour : on pioche, puis on rejoue tout de suite ou plus tard.
         if (!checkWin(state)) jokerDraw(state, seat);
@@ -683,7 +722,7 @@ export function applyAction(state, seat, key) {
     }
     case 'pass': {
       state.events.push({ type: 'pass', seat });
-      addLog(state, seat, `{p${seat}} garde ses cartes pour plus tard.`);
+      addLog(state, seat, msg('{0} garde ses cartes pour plus tard.', `{p${seat}}`));
       endTurn(state);
       break;
     }
@@ -695,8 +734,11 @@ export function applyAction(state, seat, key) {
       playCard(state, seat, a.card);
       applySwap(b, s, i, os, oi);
       state.events.push({ type: 'swap', a: a.pawn, b: a.with, aFrom, bFrom });
-      const who = s === seat ? '' : ` (pion de {p${s}})`;
-      addLog(state, seat, `{p${seat}} joue un Valet : échange un pion${who} avec un pion de {p${os}}.`);
+      const p = `{p${seat}}`;
+      if (os === s)
+        addLog(state, seat, s === seat ? msg('{0} joue un Valet : échange deux de ses pions (rien ne bouge).', p) : msg('{0} joue un Valet : échange deux pions de {1} (rien ne bouge).', p, `{p${s}}`));
+      else if (s === seat) addLog(state, seat, msg('{0} joue un Valet : échange un pion avec un pion de {1}.', p, `{p${os}}`));
+      else addLog(state, seat, msg('{0} joue un Valet : échange un pion (pion de {1}) avec un pion de {2}.', p, `{p${s}}`, `{p${os}}`));
       endTurn(state);
       break;
     }
@@ -717,7 +759,9 @@ export function applyAction(state, seat, key) {
       addLog(
         state,
         seat,
-        `{p${seat}} joue le 7 : ${moveText(seat, s, { ...a, type: 'move' })}${rest ? ` (reste ${rest})` : ''}.`,
+        rest
+          ? msg('{0} joue le 7 : {1} (reste {2}).', `{p${seat}}`, moveText(seat, s, { ...a, type: 'move' }), String(rest))
+          : msg('{0} joue le 7 : {1}.', `{p${seat}}`, moveText(seat, s, { ...a, type: 'move' })),
       );
       if (rest === 0 || teamDone(b, seat)) {
         const card = state.seven.card;
@@ -731,14 +775,14 @@ export function applyAction(state, seat, key) {
       state.board = state.seven.snapshot;
       state.seven = null;
       state.events.push({ type: 'reset' });
-      addLog(state, seat, `{p${seat}} annule son 7.`);
+      addLog(state, seat, msg('{0} annule son 7.', `{p${seat}}`));
       break;
     }
     case 'discard': {
       playCard(state, seat, a.card);
       state.lastPlay = null;
       state.events.push({ type: 'discard', seat, count: 1 });
-      addLog(state, seat, `{p${seat}} ne peut rien jouer et défausse une carte.`);
+      addLog(state, seat, msg('{0} ne peut rien jouer et défausse une carte.', `{p${seat}}`));
       endTurn(state);
       break;
     }
@@ -747,7 +791,7 @@ export function applyAction(state, seat, key) {
       state.discard.push(...state.hands[seat]);
       state.hands[seat] = [];
       state.events.push({ type: 'discard', seat, count: n });
-      addLog(state, seat, `{p${seat}} ne peut rien jouer et défausse sa main (${n} cartes).`);
+      addLog(state, seat, msg('{0} ne peut rien jouer et défausse sa main ({1} cartes).', `{p${seat}}`, String(n)));
       endTurn(state);
       break;
     }

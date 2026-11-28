@@ -7,11 +7,15 @@
 ##   --name=Ginette               nom du joueur
 ##   --fresh-id                   nouvel identifiant (pour lancer plusieurs fenêtres sur un même PC)
 ##   --autotest [--host] [--join=CODE] [--moves=40] [--screenshot=chemin.png] [--tour=dossier]
-##                                partie automatique de test (--host : ce jeu héberge ; --tour : captures d'écran)
+##              [--table=eater=K,swapOwn=true] [--nudge-ms=3000]
+##                                partie automatique de test (--host : ce jeu héberge ; --tour : captures d'écran ;
+##                                --table : règles de la table posées par l'hôte avant de lancer la partie ;
+##                                --nudge-ms : délai du rappel « c'est ton tour », capturé par la visite)
 ##   --host-only [--tunnel] [--port=3000]   voir scripts/host/host.gd
 extends Control
 
 const D = preload("res://scripts/tock_data.gd")
+const L = preload("res://scripts/i18n.gd")
 const BoardView = preload("res://scripts/board_view.gd")
 const CardView = preload("res://scripts/card_view.gd")
 const SoundFx = preload("res://scripts/sound.gd")
@@ -62,13 +66,35 @@ var server_info := {"publicUrl": null, "lanUrls": []}
 var want_tunnel := true
 var fullscreen := false
 var sound_on := true
-var card_size_btn: Button
+var lang := "" # langue de l'interface ("fr", "en") ; vide : celle du système
+var rules_panel: PanelContainer
+var rules_title: Label
+var rules_scroll: ScrollContainer
+var rules_body: VBoxContainer
+var options_overlay: Control
+var opt_lang: OptionButton
+var opt_sound: CheckButton
+var opt_cards: OptionButton
+var opt_full: CheckButton
 var card_size := 1 # taille des cartes de la main : indice dans CARD_SIZES
 var card_scale := HAND_ZOOM # taille des cartes de la main (×1,3 pour un écran de 800 de haut, plus sur un écran plus haut)
 
 # --- test automatique
 var autotest := false
 var autotest_host := false
+var autotest_table := {} # --table=eater=K,swapOwn=true : règles de la table posées avant de lancer la partie
+
+## Rappel « c'est ton tour » (voir _check_nudge) : premier rappel nudge_first_ms après le début de mon tour,
+## puis le son toutes les nudge_repeat_ms si je ne touche à rien.
+var nudge_first_ms := 10000
+var nudge_repeat_ms := 30000
+var nudge_since := 0
+var nudge_last := 0
+var nudge_last_activity := 0
+var nudge_count := 0
+var nudge_waiting := false
+var nudge_glow: Panel # cadre doré qui pulse autour de la ligne d'aide
+var nudge_tween: Tween
 var autotest_join := ""
 var autotest_invite := ""
 var autotest_restart_after := 0 # quitter puis relancer une partie après N coups (même hébergement)
@@ -98,6 +124,8 @@ var lobby_code: Label
 var lobby_seats: GridContainer
 var lobby_options: VBoxContainer
 var opt_eats: CheckBox
+var opt_eater: OptionButton
+var opt_swap_own: CheckBox
 var opt_blocked: OptionButton
 var opt_deal: OptionButton
 var opt_jokers: CheckBox
@@ -107,8 +135,6 @@ var invite_web: LineEdit
 var invite_godot: LineEdit
 var invite_hint: Label
 var invite_tunnel_btn: Button
-var fullscreen_btns: Array = []
-var sound_btns: Array = []
 var sound: Node
 var btn_start: Button
 var lobby_chat: RichTextLabel
@@ -142,6 +168,10 @@ func _ready() -> void:
 		return # serveur sans interface : tout est géré par l'autoload Host
 	_load_config()
 	_parse_args()
+	# Langue avant de construire l'interface : le dictionnaire vient du client web (res://web ou ../web).
+	if lang == "":
+		lang = L.default_lang()
+	L.set_lang(lang, Host.find_web_root())
 	get_window().size_changed.connect(_fit_scale)
 	_fit_scale()
 	theme = _make_theme()
@@ -163,6 +193,9 @@ func _ready() -> void:
 		if tour_dir != "":
 			DirAccess.make_dir_recursive_absolute(tour_dir)
 			await _tour_shot("1-accueil")
+			_show_options()
+			await _tour_shot("1b-options")
+			options_overlay.visible = false
 	if autotest and autotest_host:
 		_on_host()
 	elif autotest and autotest_invite != "":
@@ -242,8 +275,67 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(_delta: float) -> void:
 	if not pending.is_empty() and Time.get_ticks_msec() - pending_since > 10000:
-		_toast("Impossible de joindre le serveur %s. Vérifie l'adresse (ou que la partie est toujours hébergée)." % Net.url, true)
+		_toast(_t("Impossible de joindre le serveur {0}. Vérifie l'adresse (ou que la partie est toujours hébergée).", [Net.url]), true)
 		pending = {}
+	_check_nudge()
+
+
+## Dernier geste (souris, clavier, toucher) : le son du rappel ne revient que si je n'ai touché à rien.
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouse or event is InputEventKey or event is InputEventScreenTouch or event is InputEventScreenDrag:
+		nudge_last_activity = Time.get_ticks_msec()
+
+
+## C'est à moi : jouer (mon tour, ou la suite de mon 7), ou donner ma carte à mon partenaire.
+func _waiting_for_me() -> bool:
+	if screen != "game" or game.is_empty() or me.is_empty() or busy or _seat() < 0:
+		return false
+	if game.get("phase") == "exchange":
+		return me.get("exchangeCard") == null and sent_exchange_deal != _int(game.get("dealNo"))
+	return _is_my_turn() and sent_act_version != int(game.get("version", -1)) and not _actions().is_empty()
+
+
+## Rappel quand c'est à moi de jouer (ou de donner ma carte) depuis 10 s : le son du tour, la ligne d'aide
+## qui pulse, et la barre des tâches qui clignote si la fenêtre n'est pas au premier plan. La ligne pulse
+## jusqu'à ce que je joue (bouger la souris ne l'efface pas : je ne l'ai peut-être pas vue). Le son revient
+## toutes les 30 s, seulement si je n'ai touché à rien depuis le rappel précédent (sans doute loin de l'écran).
+func _check_nudge() -> void:
+	if not _waiting_for_me():
+		nudge_waiting = false
+		if nudge_count > 0:
+			_stop_nudge()
+		return
+	var now := Time.get_ticks_msec()
+	if not nudge_waiting:
+		nudge_waiting = true
+		nudge_since = now # le compte part du début de mon tour
+	if nudge_count == 0:
+		if now - nudge_since < nudge_first_ms:
+			return
+	elif now - nudge_last < nudge_repeat_ms or nudge_last_activity > nudge_last:
+		return
+	nudge_count += 1
+	nudge_last = now
+	sound.play("turn")
+	if not get_window().has_focus() and DisplayServer.get_name() != "headless":
+		DisplayServer.window_request_attention()
+	if nudge_count == 1 and nudge_glow != null:
+		nudge_glow.visible = true
+		if nudge_tween != null:
+			nudge_tween.kill()
+		nudge_glow.modulate.a = 0.3
+		nudge_tween = create_tween().set_loops()
+		nudge_tween.tween_property(nudge_glow, "modulate:a", 1.0, 0.7).set_trans(Tween.TRANS_SINE)
+		nudge_tween.tween_property(nudge_glow, "modulate:a", 0.3, 0.7).set_trans(Tween.TRANS_SINE)
+
+
+func _stop_nudge() -> void:
+	nudge_count = 0
+	if nudge_tween != null:
+		nudge_tween.kill()
+		nudge_tween = null
+	if nudge_glow != null:
+		nudge_glow.visible = false
 
 
 # ============================================================================ configuration
@@ -256,6 +348,7 @@ func _load_config() -> void:
 		want_tunnel = bool(cfg.get_value("tock", "tunnel", true))
 		fullscreen = bool(cfg.get_value("tock", "fullscreen", false))
 		sound_on = bool(cfg.get_value("tock", "sound", true))
+		lang = str(cfg.get_value("tock", "lang", ""))
 		card_size = clampi(int(cfg.get_value("tock", "card_size", 1)), 0, CARD_SIZES.size() - 1)
 	if client_id == "":
 		client_id = _random_id()
@@ -271,6 +364,7 @@ func _save_config() -> void:
 	cfg.set_value("tock", "tunnel", want_tunnel)
 	cfg.set_value("tock", "fullscreen", fullscreen)
 	cfg.set_value("tock", "sound", sound_on)
+	cfg.set_value("tock", "lang", lang)
 	cfg.set_value("tock", "card_size", card_size)
 	cfg.save(CONFIG_PATH)
 
@@ -291,6 +385,16 @@ func _parse_args() -> void:
 			autotest_host = true
 		elif a.begins_with("--tour="):
 			tour_dir = a.substr(7)
+		elif a.begins_with("--lang="):
+			lang = a.substr(7)
+		elif a.begins_with("--nudge-ms="):
+			nudge_first_ms = maxi(1000, int(a.substr(11)))
+			nudge_repeat_ms = nudge_first_ms
+		elif a.begins_with("--table="):
+			for kv in a.trim_prefix("--table=").split(","):
+				var p := kv.split("=")
+				if p.size() == 2:
+					autotest_table[p[0]] = (p[1] == "true") if p[1] == "true" or p[1] == "false" else p[1]
 		elif a == "--fresh-id":
 			fresh_id = true
 		elif a.begins_with("--server="):
@@ -479,6 +583,7 @@ func _build_ui() -> void:
 	_build_win_overlay()
 	_build_rules_overlay()
 	_build_quit_overlay()
+	_build_options_overlay()
 	# Notifications en haut, sous la barre, pour ne pas cacher la main.
 	toasts = VBoxContainer.new()
 	toasts.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -568,7 +673,7 @@ func _build_home() -> Control:
 
 	var foot := HBoxContainer.new()
 	foot.add_child(_button("Règles du jeu", _show_rules))
-	foot.add_child(_fullscreen_button())
+	foot.add_child(_button("Options", _show_options))
 	foot.add_child(_spacer())
 	var quit := _button("Quitter le jeu", _on_quit_game)
 	quit.tooltip_text = "Fermer le jeu (Alt+F4)"
@@ -577,45 +682,11 @@ func _build_home() -> Control:
 	return center
 
 
-func _fullscreen_button() -> Button:
-	var b := _button("Plein écran", _toggle_fullscreen)
-	b.tooltip_text = "Plein écran (F11)"
-	fullscreen_btns.append(b)
-	return b
-
-
-func _sound_button() -> Button:
-	var b := _button("", _toggle_sound)
-	sound_btns.append(b)
-	_render_sound_btns()
-	return b
-
-
-func _card_size_button() -> Button:
-	card_size_btn = _button("", _cycle_card_size)
-	card_size_btn.tooltip_text = "Changer la taille des cartes de la main"
-	card_size_btn.text = "Cartes : %s" % CARD_SIZES[card_size][1]
-	return card_size_btn
-
-
-func _cycle_card_size() -> void:
-	card_size = (card_size + 1) % CARD_SIZES.size()
-	_save_config()
-	card_size_btn.text = "Cartes : %s" % CARD_SIZES[card_size][1]
-	_fit_scale()
-
-
+## Son, langue, taille des cartes et plein écran se règlent dans les options (_build_options_overlay).
 func _toggle_sound() -> void:
 	sound_on = not sound_on
 	sound.enabled = sound_on
 	_save_config()
-	_render_sound_btns()
-
-
-func _render_sound_btns() -> void:
-	for b in sound_btns:
-		b.text = "Son : activé" if sound_on else "Son : coupé"
-		b.tooltip_text = "Couper le son" if sound_on else "Remettre le son"
 
 
 func _build_lobby() -> Control:
@@ -636,7 +707,7 @@ func _build_lobby() -> Control:
 	lobby_code = _label("-----", 42, D.GOLD_LIGHT)
 	hv.add_child(lobby_code)
 	head.add_child(_spacer())
-	for b in [_button("Copier le code", _copy_code), _button("Règles", _show_rules), _fullscreen_button(), _button("Quitter", func(): Net.send_msg({"t": "leave"}))]:
+	for b in [_button("Copier le code", _copy_code), _button("Options", _show_options), _button("Règles", _show_rules), _button("Quitter", func(): Net.send_msg({"t": "leave"}))]:
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		head.add_child(b)
 
@@ -683,10 +754,16 @@ func _build_lobby() -> Control:
 	lobby_options = VBoxContainer.new()
 	lobby_options.add_theme_constant_override("separation", 6)
 	opv.add_child(lobby_options)
+	# Deux règles par ligne quand elles vont ensemble : le salon tient dans une fenêtre de 1280×800.
+	var eat_row := HBoxContainer.new()
+	eat_row.add_theme_constant_override("separation", 18)
+	lobby_options.add_child(eat_row)
+	opt_eater = _option_row("Mange tout sur son passage :", ["le 7 (variante de la table)", "le Roi (règle classique)"], eat_row)
+	opt_eater.item_selected.connect(func(idx): Net.send_msg({"t": "options", "options": {"eater": "K" if idx == 1 else "7"}}))
 	opt_eats = CheckBox.new()
 	opt_eats.text = "Le 7 mange aussi les pions de ton équipe"
 	opt_eats.toggled.connect(func(on): Net.send_msg({"t": "options", "options": {"sevenEatsTeam": on}}))
-	lobby_options.add_child(opt_eats)
+	eat_row.add_child(opt_eats)
 	opt_blocked = _option_row("Si aucune carte n'est jouable, défausser :", ["une carte", "toute sa main s'il n'a aucun pion en jeu"])
 	opt_blocked.tooltip_text = "Toute sa main : seulement quand le joueur n'a aucun pion sur la piste (il ne pourrait plus jouer de la donne).\nGêné un moment par un pion, il ne défausse qu'une carte."
 	opt_blocked.item_selected.connect(func(idx): Net.send_msg({"t": "options", "options": {"blockedHand": "all" if idx == 1 else "one"}}))
@@ -697,7 +774,15 @@ func _build_lobby() -> Control:
 	opt_jokers.text = "Jouer avec 2 jokers"
 	opt_jokers.tooltip_text = "Joker : sortir un pion ou avancer de 18, puis piocher une carte\net rejouer tout de suite ou plus tard."
 	opt_jokers.toggled.connect(func(on): Net.send_msg({"t": "options", "options": {"jokers": on}}))
-	lobby_options.add_child(opt_jokers)
+	var card_row := HBoxContainer.new()
+	card_row.add_theme_constant_override("separation", 28)
+	lobby_options.add_child(card_row)
+	card_row.add_child(opt_jokers)
+	opt_swap_own = CheckBox.new()
+	opt_swap_own.text = "Le Valet peut échanger deux de tes propres pions"
+	opt_swap_own.tooltip_text = "Rien ne bouge (tes pions sont identiques) :\nça revient à passer ton tour avec un Valet."
+	opt_swap_own.toggled.connect(func(on): Net.send_msg({"t": "options", "options": {"swapOwn": on}}))
+	card_row.add_child(opt_swap_own)
 	opt_note = _label("Seul l'hôte peut changer ces règles.", 13, D.MUTED)
 	lobby_options.add_child(opt_note)
 	var cp := PanelContainer.new()
@@ -722,7 +807,7 @@ func _build_lobby() -> Control:
 	return m
 
 
-func _option_row(text: String, items: Array) -> OptionButton:
+func _option_row(text: String, items: Array, parent: Control = null) -> OptionButton:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	row.add_child(_label(text, 15))
@@ -730,7 +815,7 @@ func _option_row(text: String, items: Array) -> OptionButton:
 	for it in items:
 		ob.add_item(str(it))
 	row.add_child(ob)
-	lobby_options.add_child(row)
+	(parent if parent != null else lobby_options).add_child(row)
 	return ob
 
 
@@ -783,10 +868,8 @@ func _build_game() -> Control:
 	game_deal = _label("", 14, D.MUTED)
 	top.add_child(game_deal)
 	top.add_child(_spacer())
-	top.add_child(_card_size_button())
-	top.add_child(_sound_button())
+	top.add_child(_button("Options", _show_options))
 	top.add_child(_button("Règles", _show_rules))
-	top.add_child(_fullscreen_button())
 	top.add_child(_button("Quitter", _on_leave_game))
 	# Fenêtré : deux colonnes, à gauche le plateau, la ligne d'aide et la main ; à droite les joueurs, le journal
 	# et la discussion sur toute la hauteur (la main, même grande, ne les écrase pas). Plein écran : la ligne
@@ -855,6 +938,13 @@ func _build_game() -> Control:
 	pw.mouse_filter = Control.MOUSE_FILTER_PASS
 	game_left.add_child(pw)
 	prompt_wrap = pw
+	# Rappel « c'est ton tour » : cadre doré qui pulse derrière la ligne d'aide (voir _check_nudge).
+	nudge_glow = Panel.new()
+	nudge_glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	nudge_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	nudge_glow.add_theme_stylebox_override("panel", _sb(Color(0.95, 0.77, 0.31, 0.16), 12, D.GOLD, 3))
+	nudge_glow.visible = false
+	pw.add_child(nudge_glow)
 	var pr := HBoxContainer.new()
 	pr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	pr.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -929,37 +1019,201 @@ func _build_win_overlay() -> void:
 	add_child(win_overlay)
 
 
+## Fenêtre des règles : sections titrées et tableau des cartes avec leur aperçu (comme le client web). Son contenu
+## est refait à chaque ouverture : il suit la langue et les images de cartes chargées.
 func _build_rules_overlay() -> void:
 	rules_overlay = _overlay_base()
 	var cc := CenterContainer.new()
 	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	rules_overlay.add_child(cc)
 	var p := PanelContainer.new()
-	p.custom_minimum_size = Vector2(780, 640)
+	p.custom_minimum_size = Vector2(860, 660)
 	p.add_theme_stylebox_override("panel", _window_style())
 	cc.add_child(p)
+	rules_panel = p
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	p.add_child(v)
 	var head := HBoxContainer.new()
 	v.add_child(head)
-	head.add_child(_label("Règles du Tock — variante « le 7 mange tout »", 22, D.GOLD_LIGHT))
+	rules_title = _label("", 22, D.GOLD_LIGHT)
+	rules_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	head.add_child(rules_title)
 	head.add_child(_spacer())
 	head.add_child(_button("Fermer", func(): rules_overlay.visible = false))
 	var line := ColorRect.new()
 	line.color = Color(1, 1, 1, 0.12)
 	line.custom_minimum_size = Vector2(0, 1)
 	v.add_child(line)
-	var txt := RichTextLabel.new()
-	txt.bbcode_enabled = true
-	txt.text = D.RULES_BBCODE
-	txt.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	txt.add_theme_font_size_override("normal_font_size", 16)
-	txt.add_theme_font_size_override("bold_font_size", 16)
-	txt.add_theme_font_size_override("italics_font_size", 16)
-	txt.add_theme_constant_override("line_separation", 3)
-	v.add_child(txt)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(scroll)
+	rules_scroll = scroll
+	rules_body = VBoxContainer.new()
+	rules_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rules_body.add_theme_constant_override("separation", 16)
+	scroll.add_child(rules_body)
 	add_child(rules_overlay)
+
+
+## Texte des règles (BBCode), sur plusieurs lignes, déjà dans la bonne langue (pas de traduction automatique).
+func _rules_text(bb: String, size := 16) -> RichTextLabel:
+	var r := RichTextLabel.new()
+	r.bbcode_enabled = true
+	r.fit_content = true
+	r.scroll_active = false
+	r.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	r.mouse_filter = Control.MOUSE_FILTER_PASS
+	for k in ["normal_font_size", "bold_font_size", "italics_font_size"]:
+		r.add_theme_font_size_override(k, size)
+	r.add_theme_constant_override("line_separation", 5)
+	r.text = bb
+	return r
+
+
+func _rules_section(parent: Control, title: String, bb: String) -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	parent.add_child(box)
+	var t := _label(title, 18, D.GOLD_LIGHT)
+	t.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	box.add_child(t)
+	box.add_child(_rules_text(bb))
+
+
+func _fill_rules() -> void:
+	var r := D.rules_for(L.lang)
+	rules_title.text = r["title"]
+	_clear(rules_body)
+	for s in r["before"]:
+		_rules_section(rules_body, s[0], s[1])
+	# Tableau des cartes : aperçu de la carte (image ou dessin), nom et pouvoir.
+	var cards := VBoxContainer.new()
+	cards.add_theme_constant_override("separation", 6)
+	rules_body.add_child(cards)
+	var ct := _label(r["cards_title"], 18, D.GOLD_LIGHT)
+	ct.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	cards.add_child(ct)
+	for c in r["cards"]:
+		var card: String = c[0]
+		var row := PanelContainer.new()
+		var bg := Color(1, 1, 1, 0.04)
+		if D.rank_of(card) == D.eater:
+			bg = Color(1.0, 0.45, 0.35, 0.10) # la carte qui mange tout
+		elif D.rank_of(card) == "JK":
+			bg = Color(0.6, 0.45, 1.0, 0.10)
+		var sb := _sb(bg, 10)
+		sb.content_margin_left = 10
+		sb.content_margin_right = 12
+		sb.content_margin_top = 8
+		sb.content_margin_bottom = 8
+		row.add_theme_stylebox_override("panel", sb)
+		cards.add_child(row)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 14)
+		row.add_child(h)
+		var cv = CardView.new()
+		cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cv.compact = true
+		cv.custom_minimum_size = Vector2(64, 90)
+		cv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		cv.setup(card, _texture_for(card))
+		cv.tooltip_text = ""
+		h.add_child(cv)
+		var txt := VBoxContainer.new()
+		txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		txt.alignment = BoxContainer.ALIGNMENT_CENTER
+		txt.add_theme_constant_override("separation", 2)
+		h.add_child(txt)
+		var name_l := _label(c[1], 17, Color("#ff8a80") if D.rank_of(card) == D.eater else D.TEXT)
+		name_l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		txt.add_child(name_l)
+		txt.add_child(_rules_text(c[2], 15))
+	for s in r["after"]:
+		_rules_section(rules_body, s[0], s[1])
+
+
+## Options : langue, son, taille des cartes de la main, plein écran (réglages gardés dans tock.cfg).
+func _build_options_overlay() -> void:
+	options_overlay = _overlay_base()
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	options_overlay.add_child(cc)
+	var p := PanelContainer.new()
+	p.custom_minimum_size = Vector2(460, 0)
+	p.add_theme_stylebox_override("panel", _window_style())
+	cc.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	p.add_child(v)
+	var head := HBoxContainer.new()
+	v.add_child(head)
+	head.add_child(_label("Options", 22, D.GOLD_LIGHT))
+	head.add_child(_spacer())
+	head.add_child(_button("Fermer", func(): options_overlay.visible = false))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 12)
+	v.add_child(grid)
+	grid.add_child(_label("Langue", 16))
+	opt_lang = OptionButton.new()
+	opt_lang.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED # chaque langue dans sa langue
+	for k in L.LANGS:
+		opt_lang.add_item(L.LANGS[k])
+	opt_lang.item_selected.connect(func(idx): _apply_lang(L.LANGS.keys()[idx]))
+	grid.add_child(opt_lang)
+	grid.add_child(_label("Son", 16))
+	opt_sound = CheckButton.new()
+	opt_sound.toggled.connect(func(on):
+		if on != sound_on:
+			_toggle_sound())
+	grid.add_child(opt_sound)
+	grid.add_child(_label("Taille des cartes de la main", 16))
+	opt_cards = OptionButton.new()
+	for c in CARD_SIZES:
+		opt_cards.add_item(str(c[1]))
+	opt_cards.item_selected.connect(func(idx):
+		card_size = idx
+		_save_config()
+		_fit_scale())
+	grid.add_child(opt_cards)
+	grid.add_child(_label("Plein écran", 16))
+	opt_full = CheckButton.new()
+	opt_full.toggled.connect(func(on):
+		if on != fullscreen:
+			_toggle_fullscreen())
+	grid.add_child(opt_full)
+	add_child(options_overlay)
+
+
+func _show_options() -> void:
+	opt_lang.select(maxi(0, L.LANGS.keys().find(L.lang)))
+	opt_sound.set_pressed_no_signal(sound_on)
+	opt_cards.select(card_size)
+	opt_full.set_pressed_no_signal(fullscreen)
+	options_overlay.visible = true
+
+
+## Change la langue : interface (traduite par Godot), règles, images des cartes et textes composés.
+func _apply_lang(l: String) -> void:
+	if l == L.lang:
+		return
+	lang = l
+	_save_config()
+	L.set_lang(l, Host.find_web_root())
+	if rules_overlay.visible:
+		_fill_rules()
+	# Images de la langue : on les recharge (les cartes dessinées par le jeu suivent toutes seules).
+	card_textures.clear()
+	cards_base = ""
+	_load_local_card_images()
+	_load_server_card_images()
+	_render_conn()
+	_render()
 
 
 ## Confirmation avant de quitter quand ce jeu héberge : les parties s'arrêtent pour tout le monde.
@@ -999,6 +1253,10 @@ func _on_quit_game() -> void:
 
 
 func _show_rules() -> void:
+	# Fenêtre à la hauteur de l'écran (moins une marge), contenu refait, défilement en haut.
+	rules_panel.custom_minimum_size = Vector2(860, maxf(420.0, get_viewport().get_visible_rect().size.y - 70.0))
+	_fill_rules()
+	rules_scroll.scroll_vertical = 0
 	rules_overlay.visible = true
 
 
@@ -1096,7 +1354,7 @@ func _on_message(msg: Dictionary) -> void:
 		"error":
 			sent_act_version = -1
 			var t := str(msg.get("message", "Erreur"))
-			_toast(t, true)
+			_toast(L.tm(msg.get("m")) if msg.get("m") is Dictionary else L.tm(t), true)
 			if autotest:
 				print("[autotest] erreur serveur : ", t)
 		"left":
@@ -1125,6 +1383,7 @@ func _process_queue() -> void:
 		var prev_code := str(room.get("code", ""))
 		var r = msg.get("room")
 		room = r if r is Dictionary else {}
+		D.eater = "K" if str(room.get("options", {}).get("eater", "7")) == "K" else "7" # le 7 ou le Roi mange tout
 		var m = msg.get("me")
 		me = m if m is Dictionary else {}
 		board.set_view(_seat() if _seat() >= 0 else 0)
@@ -1190,26 +1449,26 @@ func _after_state(prev: Dictionary) -> void:
 	if game.get("phase") == "exchange" and (prev.is_empty() or _int(prev.get("dealNo")) != deal):
 		var n := _int(game.get("cardsThisDeal"))
 		var fresh_deck: bool = _int(game.get("deckCount")) + D.SEATS * n == int(game.get("deckSize", 52))
-		var title := "Première donne" if deal == 1 else ("Paquet rebattu" if fresh_deck else "Nouvelle donne")
+		var title := _t("Première donne") if deal == 1 else (_t("Paquet rebattu") if fresh_deck else _t("Nouvelle donne"))
 		var first := _starter()
-		board.show_banner(title, "%d cartes · %s" % [n, "tu commences" if first == seat else "%s commence" % _seat_name(first)])
+		board.show_banner(title, _t("{0} cartes · tu commences", [n]) if first == seat else _t("{0} cartes · {1} commence", [n, _seat_name(first)]))
 		if tour_dir != "" and not tour_done.has("4a-nouvelle-donne"):
 			_tour_later("4a-nouvelle-donne", 0.5)
 	var got := ""
 	if not prev.is_empty() and prev.get("phase") == "exchange" and game.get("phase") == "play" and me.get("received") != null:
-		got = "%s t'a donné : %s" % [_seat_name(D.partner_of(seat)), D.card_name(str(me["received"]))]
+		got = _t("{0} t'a donné : {1}", [_seat_name(D.partner_of(seat)), D.card_name(str(me["received"]))])
 	if my_turn_now and not my_turn_before:
-		board.show_banner("À toi de jouer !", got)
+		board.show_banner(_t("À toi de jouer !"), got)
 		sound.play("turn")
 		DisplayServer.window_request_attention()
 	elif got != "":
-		board.show_banner("Carte reçue", got)
+		board.show_banner(_t("Carte reçue"), got)
 	# Joker joué : la carte piochée, et le choix de rejouer tout de suite ou plus tard.
 	if my_turn_now and game.get("replay", false):
 		for ev in game.get("events", []):
 			if ev.get("type") == "draw" and _int(ev.get("seat")) == seat:
-				var drawn_name := D.card_name(str(me["drawn"])) if me.get("drawn") != null else "paquet vide"
-				board.show_banner("Joker : tu pioches", "%s · rejoue tout de suite ou plus tard" % drawn_name)
+				var drawn_name := D.card_name(str(me["drawn"])) if me.get("drawn") != null else _t("paquet vide")
+				board.show_banner(_t("Joker : tu pioches"), _t("{0} · rejoue tout de suite ou plus tard", [drawn_name]))
 				sound.play("turn")
 	if game.get("phase") == "over" and not prev.is_empty() and prev.get("phase") != "over":
 		sound.play("win")
@@ -1235,7 +1494,25 @@ func _seat_name(s: int) -> String:
 		var n := str(seats[s].get("name", ""))
 		if n != "":
 			return n
-	return D.SEAT_NAMES[s] if s >= 0 else "?"
+	return _t(D.SEAT_NAMES[s]) if s >= 0 else "?"
+
+
+## Phrase dans la langue choisie ({0}, {1}… remplacés par les valeurs).
+func _t(s: String, args := []) -> String:
+	return L.t(s, args)
+
+
+## Texte doré de la ligne d'aide.
+func _gold(s: String) -> String:
+	return "[color=#ffdf8a]%s[/color]" % s
+
+
+## Noms des joueurs à la place des {pN} d'un message du serveur.
+func _names(text: String) -> String:
+	var out := text
+	for s in D.SEATS:
+		out = out.replace("{p%d}" % s, _seat_name(s))
+	return out
 
 
 func _who(s: int) -> String:
@@ -1257,6 +1534,13 @@ func _ref(p) -> String:
 	return D.ref_str(p)
 
 
+## Valet qui échange deux de ses propres pions (option de la table) : rien ne bouge, ça revient à passer. Il se
+## joue par un bouton, pas en cliquant sur les pions (un clic pour changer de pion jouerait le Valet pour rien).
+func _is_own_swap(a: Dictionary) -> bool:
+	return a.get("type") == "swap" and int(a["with"][0]) == int(a["pawn"][0])
+
+
+## Coups jouables sur le plateau avec la carte choisie (ou la suite d'un 7).
 func _choices() -> Array:
 	var acts := _actions()
 	if acts.is_empty():
@@ -1265,7 +1549,7 @@ func _choices() -> Array:
 		return acts.filter(func(a): return a.get("type") == "seven")
 	if sel_card == "":
 		return []
-	return acts.filter(func(a): return a.get("card") == sel_card and a.get("type") != "discard")
+	return acts.filter(func(a): return a.get("card") == sel_card and a.get("type") != "discard" and not _is_own_swap(a))
 
 
 ## Coups possibles d'un pion parmi `ch` (pour un pion de l'enclos : la sortie).
@@ -1281,9 +1565,17 @@ func _pawn_choices(ch: Array, r: String) -> Array:
 
 func _texture_for(card: String) -> Texture2D:
 	var key := card.to_upper()
+	var r := D.rank_of(card).to_upper()
+	# Règle classique (le Roi mange tout) : images 7H-classique / 7-classique et KH-mangeur / K-mangeur ; sans
+	# elles, le 7 et le Roi sont dessinés par le jeu (les images habituelles disent l'inverse).
+	if D.eater == "K" and (r == "7" or r == "K"):
+		var variant := "CLASSIQUE" if r == "7" else "MANGEUR"
+		for k in [key + "-" + variant, r + "-" + variant]:
+			if card_textures.has(k):
+				return card_textures[k]
+		return null
 	if card_textures.has(key):
 		return card_textures[key]
-	var r := D.rank_of(card).to_upper()
 	if card_textures.has(r):
 		return card_textures[r]
 	return null
@@ -1293,7 +1585,7 @@ func _texture_for(card: String) -> Texture2D:
 func _player_name_or_warn(why: String) -> String:
 	var n := home_name.text.strip_edges()
 	if n == "":
-		_toast("Entre ton nom pour %s." % why, true)
+		_toast(why, true)
 		home_name.grab_focus()
 		return ""
 	player_name = n
@@ -1315,16 +1607,16 @@ func _send_to(url: String, msg: Dictionary) -> void:
 
 
 func _on_host() -> void:
-	var n := player_name if autotest else _player_name_or_warn("créer une partie")
+	var n := player_name if autotest else _player_name_or_warn(_t("Entre ton nom pour créer une partie."))
 	if n == "":
 		return
 	if not Host.is_running():
 		var err: Error = Host.start(Host.preferred_port)
 		if err != OK:
-			_toast("Impossible d'héberger : aucun port libre entre %d et %d." % [Host.preferred_port, Host.preferred_port + Host.PORT_TRIES - 1], true)
+			_toast(_t("Impossible d'héberger : aucun port libre entre {0} et {1}.", [Host.preferred_port, Host.preferred_port + Host.PORT_TRIES - 1]), true)
 			return
 		if Host.web_root == "":
-			_toast("Client web introuvable : seuls les joueurs Godot pourront te rejoindre.", true)
+			_toast(_t("Client web introuvable : seuls les joueurs Godot pourront te rejoindre."), true)
 	if want_tunnel and Host.tunnel_state != "starting" and Host.tunnel_state != "ready":
 		Host.start_tunnel()
 	_send_to(Host.local_ws_url(), {"t": "create", "name": n})
@@ -1368,7 +1660,7 @@ func _is_local_host() -> bool:
 
 
 func _on_create() -> void:
-	var n := _player_name_or_warn("créer une partie")
+	var n := _player_name_or_warn(_t("Entre ton nom pour créer une partie."))
 	if n == "":
 		return
 	_on_server_changed()
@@ -1376,13 +1668,13 @@ func _on_create() -> void:
 
 
 func _on_join() -> void:
-	var n := _player_name_or_warn("rejoindre une partie")
+	var n := _player_name_or_warn(_t("Entre ton nom pour rejoindre une partie."))
 	if n == "":
 		return
 	_on_server_changed()
 	var code := home_code.text.strip_edges().to_upper()
 	if code.length() < 4:
-		_toast("Entre le code de la partie (5 caractères), ou colle le lien reçu.", true)
+		_toast(_t("Entre le code de la partie (5 caractères), ou colle le lien reçu."), true)
 		home_code.grab_focus()
 		return
 	_send_to(server_url, {"t": "join", "code": code, "name": n})
@@ -1439,7 +1731,7 @@ func _copy_text(text: String, what: String) -> void:
 	if text == "":
 		return
 	DisplayServer.clipboard_set(text)
-	_toast("%s copié !" % what)
+	_toast(_t("{0} copié !", [_t(what)]))
 
 
 func _toggle_fullscreen() -> void:
@@ -1451,9 +1743,9 @@ func _set_fullscreen(on: bool) -> void:
 	fullscreen = on
 	if DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
-	for b in fullscreen_btns:
-		b.text = "Fenêtre" if on else "Plein écran"
-		b.tooltip_text = ("Quitter le plein écran" if on else "Plein écran") + " (F11)"
+	# Plein écran : dans les options (et touche F11).
+	if opt_full != null:
+		opt_full.set_pressed_no_signal(on)
 
 
 func _on_leave_game() -> void:
@@ -1486,7 +1778,7 @@ func _on_card_clicked(card: String) -> void:
 		_render_game()
 		return
 	if not acts.any(func(a): return a.get("card") == card):
-		_toast("Cette carte ne peut pas être jouée maintenant.")
+		_toast(_t("Cette carte ne peut pas être jouée maintenant."))
 		return
 	sel_card = "" if sel_card == card else card
 	sel_pawn = ""
@@ -1499,7 +1791,7 @@ func _on_pawn_clicked(s: int, i: int) -> void:
 	var ch := _choices()
 	if ch.is_empty():
 		if game.get("seven") == null and sel_card == "":
-			_toast("Choisis d'abord une carte.")
+			_toast(_t("Choisis d'abord une carte."))
 		return
 	var r := "%d.%d" % [s, i]
 	if sel_pawn != "":
@@ -1581,32 +1873,32 @@ func _render_conn() -> void:
 	var url := Net.url if Net.url != "" else server_url
 	var where := _short_host(url)
 	if connected:
-		conn_label.text = "● Connecté à %s" % where
+		conn_label.text = _t("● Connecté à {0}", [where])
 		conn_label.add_theme_color_override("font_color", Color("#5fd39a"))
 	elif not pending.is_empty():
-		conn_label.text = "● Connexion à %s…" % where
+		conn_label.text = _t("● Connexion à {0}…", [where])
 		conn_label.add_theme_color_override("font_color", D.GOLD_LIGHT)
 	elif url.contains("://127.0.0.1:") or url.contains("://localhost:"):
 		conn_label.text = "● Aucun serveur sur cet ordinateur"
 		conn_label.add_theme_color_override("font_color", D.MUTED)
 	else:
-		conn_label.text = "● Serveur injoignable : %s" % where
+		conn_label.text = _t("● Serveur injoignable : {0}", [where])
 		conn_label.add_theme_color_override("font_color", D.DANGER)
 	conn_label.tooltip_text = url
 	btn_host.text = "Créer une autre partie (hébergée ici)" if Host.is_running() else "Héberger une partie"
 	home_host_row.visible = Host.is_running()
 	if Host.is_running():
-		var t := "Ce jeu héberge (port %d)" % Host.port
+		var t := _t("Ce jeu héberge (port {0})", [Host.port])
 		match Host.tunnel_state:
 			"starting":
-				t += " · ouverture de l'accès Internet…"
+				t += " · " + _t("ouverture de l'accès Internet…")
 			"waiting":
-				t += " · %s Nouvel essai dans %d s" % [Host.tunnel_error, Host.tunnel_retry_in]
+				t += " · " + L.translate_composed(Host.tunnel_error) + " " + _t("Nouvel essai dans {0} s", [Host.tunnel_retry_in])
 			"ready":
-				t += " · Internet : " + Host.public_url
+				t += " · " + _t("Internet : {0}", [Host.public_url])
 			"missing", "failed":
-				t += " · " + Host.tunnel_error
-		home_host_label.text = t + ". Garde le jeu ouvert pendant la partie."
+				t += " · " + L.translate_composed(Host.tunnel_error)
+		home_host_label.text = t + ". " + _t("Garde le jeu ouvert pendant la partie.")
 
 
 static func _short_host(url: String) -> String:
@@ -1614,7 +1906,7 @@ static func _short_host(url: String) -> String:
 	if s.ends_with("/ws"):
 		s = s.substr(0, s.length() - 3)
 	if s.begins_with("127.0.0.1:") or s.begins_with("localhost:"):
-		s = "cet ordinateur (" + s.get_slice(":", 1) + ")"
+		s = L.t("cet ordinateur ({0})", [s.get_slice(":", 1)])
 	return s if s.length() <= 34 else s.substr(0, 31) + "…"
 
 
@@ -1656,9 +1948,9 @@ func _render_seats(seats: Array, host: bool) -> void:
 		panel.add_child(v)
 		var top := HBoxContainer.new()
 		v.add_child(top)
-		top.add_child(_label("● " + str(D.SEAT_NAMES[s]), 15, col))
+		top.add_child(_label("● " + _t(D.SEAT_NAMES[s]), 15, col))
 		top.add_child(_spacer())
-		top.add_child(_label("Équipe " + str(D.TEAM_NAMES[D.team_of(s)]), 12, D.MUTED))
+		top.add_child(_label(_t("Équipe {0}", [_t(D.TEAM_NAMES[D.team_of(s)])]), 12, D.MUTED))
 		var btns := HBoxContainer.new()
 		if kind == "empty":
 			v.add_child(_label("Place libre", 17, D.MUTED))
@@ -1669,13 +1961,13 @@ func _render_seats(seats: Array, host: bool) -> void:
 		else:
 			var tags := []
 			if you:
-				tags.append("toi")
+				tags.append(_t("toi"))
 			if st.get("isHost", false):
-				tags.append("hôte")
+				tags.append(_t("hôte"))
 			if kind == "bot":
-				tags.append("bot " + str(st.get("level", "moyen")))
+				tags.append(_t("bot {0}", [_t(str(st.get("level", "moyen")))]))
 			if kind == "human" and not st.get("connected", true):
-				tags.append("déconnecté")
+				tags.append(_t("déconnecté"))
 			var txt := str(st.get("name", ""))
 			if not tags.is_empty():
 				txt += "  (" + ", ".join(PackedStringArray(tags)) + ")"
@@ -1684,7 +1976,7 @@ func _render_seats(seats: Array, host: bool) -> void:
 				# Un clic passe au niveau suivant : facile → moyen → fort.
 				var lvl := str(st.get("level", "moyen"))
 				var nxt: String = BOT_LEVELS[(BOT_LEVELS.find(lvl) + 1) % BOT_LEVELS.size()]
-				var lb := _button("Niveau : %s" % lvl, func(): Net.send_msg({"t": "bot_level", "seat": s, "level": nxt}))
+				var lb := _button(_t("Niveau : {0}", [_t(lvl)]), func(): Net.send_msg({"t": "bot_level", "seat": s, "level": nxt}))
 				lb.tooltip_text = "Facile : se trompe souvent. Moyen : se trompe parfois. Fort : joue toujours le meilleur coup qu'il voit.\nUn bot ne voit que ses propres cartes et le plateau, jamais les tiennes."
 				btns.add_child(lb)
 			if host and not you:
@@ -1706,11 +1998,23 @@ func _render_lobby() -> void:
 	var eats: bool = o.get("sevenEatsTeam", true)
 	var one_card := str(o.get("blockedHand", "all")) == "one"
 	var five := str(o.get("dealMode", "classic")) == "five"
+	var king := str(o.get("eater", "7")) == "K"
+	opt_eater.select(1 if king else 0)
+	# L'aide décrit la règle choisie (phrases entières : traduites telles quelles).
+	if king:
+		opt_eater.tooltip_text = "Règle classique : le Roi mange tous les pions qu'il dépasse.\nLe 7 se divise toujours entre tes pions, mais ne mange qu'à l'arrivée de chaque pion."
+		opt_eats.text = "Le Roi mange aussi les pions de ton équipe"
+		opt_eats.tooltip_text = "Décoché : le Roi ne mange que les adversaires qu'il croise."
+	else:
+		opt_eater.tooltip_text = "Variante de la table : le 7 mange tous les pions qu'il dépasse, et se divise entre tes pions.\nLe Roi ne mange qu'à son arrivée."
+		opt_eats.text = "Le 7 mange aussi les pions de ton équipe"
+		opt_eats.tooltip_text = "Décoché : le 7 ne mange que les adversaires qu'il croise."
 	opt_eats.set_pressed_no_signal(eats)
 	opt_blocked.select(0 if one_card else 1)
 	opt_deal.select(0 if five else 1)
 	opt_jokers.set_pressed_no_signal(bool(o.get("jokers", false)))
-	for c in [opt_eats, opt_blocked, opt_deal, opt_jokers]:
+	opt_swap_own.set_pressed_no_signal(bool(o.get("swapOwn", false)))
+	for c in [opt_eater, opt_eats, opt_blocked, opt_deal, opt_jokers, opt_swap_own]:
 		c.disabled = not host
 	opt_note.visible = not host
 
@@ -1720,12 +2024,17 @@ func _render_lobby() -> void:
 			free += 1
 	btn_start.visible = host
 	if host:
-		lobby_hint.text = ("%d place(s) libre(s) : elles seront prises par des bots de niveau moyen." % free) if free > 0 else "Tout le monde est là !"
+		if free > 1:
+			lobby_hint.text = _t("{0} places libres : elles seront prises par des bots de niveau moyen.", [free])
+		elif free == 1:
+			lobby_hint.text = _t("1 place libre : elle sera prise par un bot de niveau moyen.")
+		else:
+			lobby_hint.text = _t("Tout le monde est là !")
 	else:
-		lobby_hint.text = "En attente du lancement de la partie par l'hôte…"
+		lobby_hint.text = _t("En attente du lancement de la partie par l'hôte…")
 	var spect: Array = room.get("spectators", [])
 	if not spect.is_empty():
-		lobby_hint.text += " Spectateurs : %s." % ", ".join(PackedStringArray(spect))
+		lobby_hint.text += " " + _t("Spectateurs : {0}.", [", ".join(PackedStringArray(spect))])
 	_render_invite()
 
 
@@ -1754,18 +2063,19 @@ func _render_invite() -> void:
 	var local := Net.url.contains("://127.0.0.1:") or Net.url.contains("://localhost:")
 	var t := ""
 	if pub != null and str(pub) != "":
-		t = "Lien Internet (tunnel cloudflared) : il marche tant que %s reste ouvert, et change à chaque lancement." % ("ce jeu" if hosting else "le serveur")
+		t = _t("Lien Internet (tunnel cloudflared) : il marche tant que ce jeu reste ouvert, et change à chaque lancement.") if hosting \
+			else _t("Lien Internet (tunnel cloudflared) : il marche tant que le serveur reste ouvert, et change à chaque lancement.")
 	elif hosting and Host.tunnel_state == "starting":
-		t = "Ouverture de l'accès Internet (Cloudflare peut mettre jusqu'à une minute)… En attendant, ce lien marche pour les joueurs sur le même Wi-Fi."
+		t = _t("Ouverture de l'accès Internet (Cloudflare peut mettre jusqu'à une minute)… En attendant, ce lien marche pour les joueurs sur le même Wi-Fi.")
 	elif hosting and Host.tunnel_state == "waiting":
-		t = "%s Nouvel essai automatique dans %d s. En attendant, ce lien marche pour les joueurs sur le même Wi-Fi." % [Host.tunnel_error, Host.tunnel_retry_in]
+		t = L.translate_composed(Host.tunnel_error) + " " + _t("Nouvel essai automatique dans {0} s. En attendant, ce lien marche pour les joueurs sur le même Wi-Fi.", [Host.tunnel_retry_in])
 	elif hosting and (Host.tunnel_state == "missing" or Host.tunnel_state == "failed"):
-		t = Host.tunnel_error + " En attendant, ce lien marche pour les joueurs sur le même Wi-Fi."
+		t = L.translate_composed(Host.tunnel_error) + " " + _t("En attendant, ce lien marche pour les joueurs sur le même Wi-Fi.")
 	elif local and not (server_info.get("lanUrls", []) as Array).is_empty():
-		t = "Ce lien marche pour les joueurs sur le même Wi-Fi." + (" Pour jouer par Internet, ouvre l'accès Internet." if hosting else "")
+		t = _t("Ce lien marche pour les joueurs sur le même Wi-Fi. Pour jouer par Internet, ouvre l'accès Internet.") if hosting else _t("Ce lien marche pour les joueurs sur le même Wi-Fi.")
 	elif local:
-		t = "Aucun réseau local détecté : ouvre l'accès Internet pour inviter des amis." if hosting else ""
-	t += " Avec Godot : colle le lien (ou l'adresse) dans « Rejoindre une partie », avec le code %s." % code
+		t = _t("Aucun réseau local détecté : ouvre l'accès Internet pour inviter des amis.") if hosting else ""
+	t += " " + _t("Avec Godot : colle le lien (ou l'adresse) dans « Rejoindre une partie », avec le code {0}.", [code])
 	_set_text(invite_hint, t.strip_edges())
 	invite_tunnel_btn.visible = hosting and (pub == null or str(pub) == "")
 	invite_tunnel_btn.disabled = Host.tunnel_state == "starting"
@@ -1782,7 +2092,7 @@ func _render_game() -> void:
 	if game.is_empty() or room.is_empty():
 		return
 	game_code.text = str(room.get("code", ""))
-	game_deal.text = "Donne n°%d · %d cartes" % [_int(game.get("dealNo")), _int(game.get("cardsThisDeal"))]
+	game_deal.text = _t("Donne n°{0} · {1} cartes", [_int(game.get("dealNo")), _int(game.get("cardsThisDeal"))])
 	var seats: Array = room.get("seats", [])
 	var names := []
 	var subs := []
@@ -1792,11 +2102,11 @@ func _render_game() -> void:
 		names.append(str(st.get("name", "")))
 		var sub := ""
 		if st.get("kind") == "human" and not st.get("connected", true):
-			sub = "pilote auto" if st.get("autopilot", false) else "déconnecté"
+			sub = _t("pilote auto") if st.get("autopilot", false) else _t("déconnecté")
 		elif int(controlled[s]) != s:
-			sub = "joue " + str(D.SEAT_NAMES[int(controlled[s])])
+			sub = _t("joue {0}", [_t(D.SEAT_NAMES[int(controlled[s])])])
 		elif game.get("phase") == "exchange" and s == _starter():
-			sub = "commence"
+			sub = _t("commence")
 		subs.append(sub)
 	board.set_info(names, subs, _int(game.get("turn")) if game.get("phase") == "play" else -1)
 	var lp = game.get("lastPlay")
@@ -1819,7 +2129,7 @@ func _render_players() -> void:
 	var counts: Array = game.get("handCounts", [0, 0, 0, 0])
 	var exchanged: Array = game.get("exchanged", [false, false, false, false])
 	for team in [0, 1]:
-		players_box.add_child(_label("ÉQUIPE " + str(D.TEAM_NAMES[team]).to_upper(), 12, D.MUTED))
+		players_box.add_child(_label(_t("Équipe {0}", [_t(D.TEAM_NAMES[team])]).to_upper(), 12, D.MUTED))
 		for s in [team, team + 2]:
 			var st: Dictionary = seats[s]
 			var row := PanelContainer.new()
@@ -1839,26 +2149,26 @@ func _render_players() -> void:
 			col.add_theme_constant_override("separation", -2)
 			col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			h.add_child(col)
-			var nl := _label(str(st.get("name", D.SEAT_NAMES[s])) + ("  ◂" if active else ""), 15)
+			var nl := _label(str(st.get("name", _t(D.SEAT_NAMES[s]))) + ("  ◂" if active else ""), 15)
 			nl.clip_text = true
 			col.add_child(nl)
 			var tags := []
 			if st.get("isYou", false):
-				tags.append("toi")
+				tags.append(_t("toi"))
 			if st.get("kind") == "bot":
-				tags.append("bot " + str(st.get("level", "moyen")))
+				tags.append(_t("bot {0}", [_t(str(st.get("level", "moyen")))]))
 			if st.get("kind") == "human" and not st.get("connected", true):
-				tags.append("pilote auto" if st.get("autopilot", false) else "déconnecté")
+				tags.append(_t("pilote auto") if st.get("autopilot", false) else _t("déconnecté"))
 			if game.get("phase") == "exchange" and s == _starter():
-				tags.append("commence")
+				tags.append(_t("commence"))
 			var home := 0
 			for p in game["pawns"][s]:
 				if int(p) >= D.HOME:
 					home += 1
 			if game.get("phase") == "exchange":
-				tags.append("carte donnée ✓" if bool(exchanged[s]) else "choisit…")
+				tags.append(_t("carte donnée ✓") if bool(exchanged[s]) else _t("choisit…"))
 			else:
-				tags.append("%d cartes · maison %d/4" % [int(counts[s]), home])
+				tags.append(_t("{0} cartes · maison {1}/4", [int(counts[s]), home]))
 			var il := _label(" · ".join(PackedStringArray(tags)), 12, D.MUTED)
 			il.clip_text = true
 			col.add_child(il)
@@ -1869,7 +2179,8 @@ func _render_log() -> void:
 	var lines := []
 	for l in game.get("log", []):
 		var seat = l.get("seat")
-		var txt := str(l.get("text", "")).replace("[", "(")
+		# Chaque ligne dans ma langue (message traduisible m), sinon le texte français du serveur.
+		var txt := (_names(L.tm(l["m"])) if l.get("m") is Dictionary else str(l.get("text", ""))).replace("[", "(")
 		if seat == null:
 			lines.append("[i][color=#a4bdb0]%s[/color][/i]" % txt)
 		else:
@@ -1884,6 +2195,8 @@ func _render_chat() -> void:
 			continue
 		var txt := str(m.get("text", "")).replace("[", "(")
 		if m.get("system", false):
+			# Message de la table (« Lloyd a rejoint la table. ») : dans ma langue. Message d'un joueur : tel quel.
+			txt = L.tm(str(m.get("text", ""))).replace("[", "(")
 			lines.append("[i][color=#a4bdb0]%s[/color][/i]" % txt)
 		else:
 			var seat = m.get("seat")
@@ -1958,7 +2271,7 @@ func _render_hand() -> void:
 		specs.append(sp)
 	# Main inchangée (ex. un autre joueur vient de donner sa carte) : on garde les cartes affichées.
 	var cs := _hand_card_scale(specs.size())
-	if _same_sig(hand_box, str([specs, cs])):
+	if _same_sig(hand_box, str([specs, cs, D.eater])):
 		return
 	_clear(hand_box)
 	hand_box.add_theme_constant_override("separation", roundi(12.0 * cs))
@@ -1998,82 +2311,91 @@ func _render_prompt() -> void:
 	var sv = game.get("seven")
 	if phase == "over":
 		var w := _int(game.get("winner"))
-		html = "Victoire de l'équipe %s & %s !" % [_who(w), _who(w + 2)]
+		html = _t("Victoire de l'équipe {0} & {1} !", [_who(w), _who(w + 2)])
 	elif seat < 0:
-		html = ("Échange des cartes entre partenaires… puis %s commence." % _who(_starter())) if phase == "exchange" else "Au tour de %s…" % _who(turn)
+		html = _t("Échange des cartes entre partenaires… puis {0} commence.", [_who(_starter())]) if phase == "exchange" else _t("Au tour de {0}…", [_who(turn)])
 	elif phase == "exchange":
-		var next := " Ensuite, [b]c'est toi[/b] qui commences." if _starter() == seat else " Ensuite, %s commence." % _who(_starter())
+		var next := " " + (_t("Ensuite, [b]c'est toi[/b] qui commences.") if _starter() == seat else _t("Ensuite, {0} commence.", [_who(_starter())]))
 		if me.get("exchangeCard") != null or sent_exchange_deal == _int(game.get("dealNo")):
-			html = "Carte donnée à %s.%s" % [_who(D.partner_of(seat)), next]
+			html = _t("Carte donnée à {0}.", [_who(D.partner_of(seat))]) + next
 		else:
-			html = "[color=#ffdf8a]Choisis une carte à donner à ton partenaire[/color] %s.%s" % [_who(D.partner_of(seat)), next]
+			html = _gold(_t("Choisis une carte à donner à ton partenaire {0}.", [_who(D.partner_of(seat))])) + next
 			if sel_card != "":
 				var card := sel_card
-				btns.append(["Donner " + D.card_name(card), func(): _give_card(card), true])
+				btns.append([_t("Donner {0}", [D.card_name(card)]), func(): _give_card(card), true])
 	elif turn != seat:
-		html = "Au tour de %s%s…" % [_who(turn), " (répartit son 7)" if sv is Dictionary else ""]
+		html = _t("Au tour de {0} (répartit son 7)…", [_who(turn)]) if sv is Dictionary else _t("Au tour de {0}…", [_who(turn)])
 	elif busy or sent_act_version == int(game.get("version", -1)):
 		html = "…"
 	else:
 		var acts: Array = me.get("actions", [])
 		if sv is Dictionary:
 			if sel_pawn == "":
-				html = "[color=#ffdf8a]7 en cours : il reste [b]%d[/b] pas à répartir.[/color] Clique sur un pion." % int(sv["remaining"])
+				html = _gold(_t("7 en cours : il reste [b]{0}[/b] pas à répartir.", [int(sv["remaining"])])) + " " + _t("Clique sur un pion.")
 			else:
-				html = "[color=#ffdf8a]Reste [b]%d[/b] pas : clique sur la case d'arrivée[/color] (le chiffre = nombre de pas)." % int(sv["remaining"])
+				html = _gold(_t("Reste [b]{0}[/b] pas : clique sur la case d'arrivée", [int(sv["remaining"])])) + " " + _t("(le chiffre = nombre de pas).")
 			for a in acts:
 				if a.get("type") == "seven_cancel":
 					var cancel_a: Dictionary = a
-					btns.append(["Annuler le 7", func(): _act(cancel_a), false])
+					btns.append([_t("Annuler le 7"), func(): _act(cancel_a), false])
 		elif game.get("replay", false) and sel_card == "":
 			# Après un joker : rejouer tout de suite, ou garder ses cartes pour plus tard.
 			var drew := ""
 			if me.get("drawn") != null:
-				drew = " Tu as pioché : [b]%s[/b]." % D.card_name(str(me["drawn"]))
+				drew = " " + _t("Tu as pioché : [b]{0}[/b].", [D.card_name(str(me["drawn"]))])
 			if acts.any(func(x): return x.get("type") != "pass"):
-				html = "[color=#ffdf8a]Joker ![/color]%s Rejoue tout de suite en choisissant une carte, ou garde tes cartes pour plus tard." % drew
+				html = _gold(_t("Joker !")) + drew + " " + _t("Rejoue tout de suite en choisissant une carte, ou garde tes cartes pour plus tard.")
 			else:
-				html = "[color=#ffdf8a]Joker ![/color]%s Aucune carte n'est jouable pour l'instant : garde-les pour plus tard." % drew
+				html = _gold(_t("Joker !")) + drew + " " + _t("Aucune carte n'est jouable pour l'instant : garde-les pour plus tard.")
 		elif not acts.is_empty() and acts[0].get("type") == "discard_all":
-			html = "[color=#ffdf8a]Aucune carte jouable…[/color]"
+			html = _gold(_t("Aucune carte jouable…"))
 			var all_a: Dictionary = acts[0]
-			btns.append(["Défausser ma main", func(): _act(all_a), true])
+			btns.append([_t("Défausser ma main"), func(): _act(all_a), true])
 		elif not acts.is_empty() and acts[0].get("type") == "discard":
-			html = "[color=#ffdf8a]Aucune carte jouable : choisis une carte à défausser.[/color]"
+			html = _gold(_t("Aucune carte jouable : choisis une carte à défausser."))
 			if sel_card != "":
 				for a in acts:
 					if a.get("card") == sel_card:
 						var d_a: Dictionary = a
-						btns.append(["Défausser " + D.card_name(sel_card), func(): _act(d_a), true])
+						btns.append([_t("Défausser {0}", [D.card_name(sel_card)]), func(): _act(d_a), true])
 		elif sel_card == "":
-			html = "[color=#ffdf8a]À toi de jouer ! Choisis une carte.[/color]"
+			html = _gold(_t("À toi de jouer ! Choisis une carte."))
 		else:
 			var ch := _choices()
+			var cn := D.card_name(sel_card)
 			if sel_pawn != "":
 				var sel := _pawn_choices(ch, sel_pawn)
 				if not sel.is_empty() and sel[0].get("type") == "swap":
-					html = "[color=#ffdf8a]Valet : clique sur le pion à échanger[/color] (cerclé de bleu)."
+					html = _gold(_t("Valet : clique sur le pion à échanger")) + " " + _t("(cerclé de bleu).")
 				elif not sel.is_empty() and sel[0].get("type") == "enter":
-					html = "[color=#ffdf8a]%s : clique sur ta case départ pour sortir un pion.[/color]" % D.card_name(sel_card)
+					html = _gold(_t("{0} : clique sur ta case départ pour sortir un pion.", [cn]))
 				elif D.rank_of(sel_card) == "7":
-					html = "[color=#ffdf8a]7 : clique sur la case d'arrivée[/color] (le chiffre = nombre de pas)."
+					html = _gold(_t("7 : clique sur la case d'arrivée")) + " " + _t("(le chiffre = nombre de pas).")
 				elif sel.size() > 1:
-					html = "[color=#ffdf8a]%s : clique sur la case d'arrivée[/color] (entrer dans la maison, ou passer devant et continuer)." % D.card_name(sel_card)
+					html = _gold(_t("{0} : clique sur la case d'arrivée", [cn])) + " " + _t("(entrer dans la maison, ou passer devant et continuer).")
 				else:
-					html = "[color=#ffdf8a]%s : clique sur la case d'arrivée pour jouer ce pion[/color] (ou choisis-en un autre)." % D.card_name(sel_card)
+					html = _gold(_t("{0} : clique sur la case d'arrivée pour jouer ce pion", [cn])) + " " + _t("(ou choisis-en un autre).")
 			elif D.rank_of(sel_card) == "J":
-				html = "[color=#ffdf8a]%s : clique sur un de tes pions (qui brillent), puis sur le pion à échanger.[/color]" % D.card_name(sel_card)
+				html = _gold(_t("{0} : clique sur un de tes pions (qui brillent), puis sur le pion à échanger.", [cn]))
 			elif D.rank_of(sel_card) == "7":
-				html = "[color=#ffdf8a]7 : clique sur le premier pion à avancer (le 7 se répartit).[/color]"
+				html = _gold(_t("7 : clique sur le premier pion à avancer (le 7 se répartit)."))
 			else:
-				html = "[color=#ffdf8a]%s — %s : clique sur un pion qui brille.[/color]" % [D.card_name(sel_card), D.power_text(sel_card)]
-			html += " [color=#a4bdb0](reclique la carte pour changer)[/color]"
+				html = _gold(_t("{0} — {1} : clique sur un pion qui brille.", [cn, D.power_text(sel_card)]))
+			html += " [color=#a4bdb0]%s[/color]" % _t("(reclique la carte pour changer)")
+			# Option de la table : échanger deux de ses propres pions (rien ne bouge, ça revient à passer).
+			for a in acts:
+				if a.get("card") == sel_card and _is_own_swap(a):
+					var own_a: Dictionary = a
+					if ch.is_empty():
+						html = _gold(_t("Valet : aucun autre pion à échanger.")) + " " + _t("Tu peux échanger deux de tes pions : rien ne bouge, ça revient à passer ton tour.")
+					btns.append([_t("Échanger deux de mes pions"), func(): _act(own_a), ch.is_empty()])
+					break
 		# Après un joker, on peut toujours garder ses cartes pour plus tard (sauf au milieu d'un 7).
 		if sv == null:
 			for a in acts:
 				if a.get("type") == "pass":
 					var pass_a: Dictionary = a
-					btns.append(["Rejouer plus tard", func(): _act(pass_a), acts.size() == 1])
+					btns.append([_t("Rejouer plus tard"), func(): _act(pass_a), acts.size() == 1])
 	if prompt_label.text != html:
 		prompt_label.text = html
 	var sig := ""
@@ -2099,7 +2421,7 @@ func _render_marks() -> void:
 		if a.get("type") == "enter":
 			m["targets"].append({"key": a["key"], "owner": int(a["pawn"][0]), "idx": int(a["pawn"][1]), "pos": int(a["to"]), "label": "", "ghost": false})
 	if sel_card == "" and game.get("seven") == null and hover_card != "":
-		_pawns_of(_actions().filter(func(a): return a.get("card") == hover_card and a.get("type") != "discard"), m["hint"])
+		_pawns_of(_actions().filter(func(a): return a.get("card") == hover_card and a.get("type") != "discard" and not _is_own_swap(a)), m["hint"])
 	# Trajets montrés : ceux du pion survolé (aperçu : ses cases d'arrivée ne sont pas cliquables), sinon ceux
 	# du pion choisi. Chaque case traversée porte son nombre de pas, chaque case d'arrivée aussi (dans son cercle).
 	var shown := sel_pawn
@@ -2150,7 +2472,7 @@ func _render_win() -> void:
 	var team := _int(game.get("winner"))
 	var seat := _seat()
 	win_title.text = "Partie terminée" if seat < 0 else ("Victoire !" if D.team_of(seat) == team else "Défaite…")
-	win_sub.text = "L'équipe %s & %s a rentré ses 8 pions." % [_seat_name(team), _seat_name(team + 2)]
+	win_sub.text = _t("L'équipe {0} & {1} a rentré ses 8 pions.", [_seat_name(team), _seat_name(team + 2)])
 	if _same_sig(win_actions, "hôte" if room.get("youAreHost", false) else "invité"):
 		return
 	_clear(win_actions)
@@ -2218,15 +2540,23 @@ func _on_card_list(result: int, code: int, _headers: PackedStringArray, body: Pa
 	var data = JSON.parse_string(body.get_string_from_utf8())
 	if not (data is Dictionary):
 		return
+	# Images de web/assets/cards/, remplacées carte par carte par celles de la langue choisie (assets/cards/en/).
+	var wanted := {} # clé de carte → [nom du fichier, adresse]
 	for f in data.get("files", []):
-		var fname := str(f)
-		var key := _card_key(fname)
+		wanted[_card_key(str(f))] = [str(f), base + str(data.get("base", "/assets/cards/")) + str(f).uri_encode()]
+	var langs = data.get("langs", {})
+	if L.lang != "fr" and langs is Dictionary and langs.get(L.lang) is Dictionary:
+		var ld: Dictionary = langs[L.lang]
+		for f in ld.get("files", []):
+			wanted[_card_key(str(f))] = [str(f), base + str(ld.get("base", "")) + str(f).uri_encode()]
+	for key in wanted:
 		if card_textures.has(key):
 			continue
+		var fname: String = wanted[key][0]
+		var url: String = wanted[key][1]
 		var dl := HTTPRequest.new()
 		add_child(dl)
 		dl.request_completed.connect(_on_card_image.bind(dl, fname, key))
-		var url := base + str(data.get("base", "/assets/cards/")) + fname.uri_encode()
 		var err := dl.request(url)
 		if autotest:
 			print("[autotest] téléchargement %s : code %d" % [url, err])
@@ -2267,6 +2597,8 @@ func _autotest_step() -> void:
 		if room.get("youAreHost", false) and not started_game and autotest_join == "":
 			started_game = true
 			print("[autotest] partie créée : ", room.get("code"))
+			if not autotest_table.is_empty():
+				Net.send_msg({"t": "options", "options": autotest_table})
 			if tour_dir != "":
 				tour_busy = true
 				await _tour_lobby()
@@ -2295,6 +2627,47 @@ func _autotest_step() -> void:
 	var acts := _actions().filter(func(x): return x.get("type") != "seven_cancel")
 	if acts.is_empty():
 		return
+	# Visite (--nudge-ms) : le rappel « c'est ton tour » apparaît, et reste malgré un geste (jusqu'au coup).
+	if tour_dir != "" and not tour_done.has("rappel-tour") and nudge_first_ms < 10000:
+		tour_busy = true
+		var t0 := Time.get_ticks_msec()
+		while nudge_count == 0 and _is_my_turn() and Time.get_ticks_msec() - t0 < nudge_first_ms + 3000:
+			await get_tree().process_frame
+		if nudge_count > 0:
+			await get_tree().create_timer(0.7).timeout # cadre au plus fort de sa pulsation
+			await _tour_shot("rappel-tour")
+			var ev := InputEventMouseMotion.new()
+			ev.position = get_viewport().get_visible_rect().get_center()
+			Input.parse_input_event(ev)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			print("[autotest] rappel du tour : apparu après %d ms ; après un geste : %s" % [
+				Time.get_ticks_msec() - t0, "toujours là" if nudge_glow.visible else "EFFACÉ"])
+		else:
+			tour_done["rappel-tour"] = true
+			print("[autotest] rappel du tour : JAMAIS APPARU")
+		tour_busy = false
+		if not _is_my_turn():
+			return
+	# Règle de table « échanger ses propres pions » : la visite montre l'invite et le bouton du Valet, puis le joue.
+	if tour_dir != "" and not tour_done.has("valet-ses-pions"):
+		for x in acts:
+			if _is_own_swap(x):
+				tour_busy = true
+				_on_card_clicked(str(x["card"]))
+				await _tour_shot("valet-ses-pions")
+				var labels := []
+				for b in prompt_actions.get_children():
+					if b is Button:
+						labels.append((b as Button).text)
+				print("[autotest] Valet : invite « %s » ; boutons %s ; pions jouables %d" % [prompt_label.get_parsed_text(), labels, _choices().size()])
+				tour_busy = false
+				if not _is_my_turn():
+					return
+				autotest_moves += 1
+				print("[autotest] coup %d : %s" % [autotest_moves, x.get("label", x.get("key"))])
+				_act(x)
+				return
 	var a: Dictionary = acts[randi() % acts.size()]
 	if tour_dir != "":
 		tour_busy = true
@@ -2577,8 +2950,11 @@ func _autotest_finish(code: int, why: String) -> void:
 	if tour_dir != "":
 		_set_tab("chat")
 		await _tour_shot("9-partie-discussion")
-		rules_overlay.visible = true
+		_show_rules()
 		await _tour_shot("10-regles")
+		await get_tree().process_frame
+		rules_scroll.scroll_vertical = 430 # le tableau des cartes, avec leur aperçu
+		await _tour_shot("10b-regles-cartes")
 		rules_overlay.visible = false
 		win_overlay.visible = false
 		# Pions protégés (écu) sur chaque case départ, puis le bandeau « À toi de jouer ! ».

@@ -490,7 +490,8 @@ class Room {
 
   publicGame() {
     const pub = E.publicState(this.game);
-    pub.log = pub.log.map((l) => ({ seat: l.seat, text: this.fmt(l.text) }));
+    // text : en français, noms insérés ; m : message traduisible, affiché par le client dans sa langue.
+    pub.log = pub.log.map((l) => ({ seat: l.seat, text: this.fmt(l.text), m: l.m }));
     return pub;
   }
 

@@ -177,7 +177,7 @@ func set_center(card: String, seat: int, seven_left: int, tex: Texture2D) -> voi
 		return
 	_center_card.setup(card, tex)
 	_center_card.outline_color = D.SEAT_MAIN[seat] if seat >= 0 else Color(0, 0, 0, 0)
-	_center_card.badge_text = ("reste %d" % seven_left) if seven_left > 0 else ""
+	_center_card.badge_text = D.L.t("reste {0}", [seven_left]) if seven_left > 0 else ""
 	_center_card.queue_redraw()
 	_layout_center()
 
@@ -620,7 +620,7 @@ func _draw() -> void:
 	# Étiquettes des joueurs
 	for s in D.SEATS:
 		var lp := _rot(LABEL_PT, _quarter(s))
-		var nm: String = str(names[s]) if str(names[s]) != "" else str(D.SEAT_NAMES[s])
+		var nm: String = str(names[s]) if str(names[s]) != "" else D.L.t(D.SEAT_NAMES[s])
 		if nm.length() > 11:
 			nm = nm.substr(0, 10) + "…"
 		var active2 := turn == s

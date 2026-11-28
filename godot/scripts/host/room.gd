@@ -385,7 +385,8 @@ func public_game() -> Dictionary:
 	var pub := E.public_state(game)
 	var lines := []
 	for l in pub["log"]:
-		lines.append({"seat": l["seat"], "text": fmt(l["text"])})
+		# text : en français, noms insérés ; m : message traduisible, affiché par le client dans sa langue.
+		lines.append({"seat": l["seat"], "text": fmt(l["text"]), "m": l.get("m")})
 	pub["log"] = lines
 	return pub
 

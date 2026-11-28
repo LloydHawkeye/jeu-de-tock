@@ -30,7 +30,9 @@ Il faut [cloudflared](https://developers.cloudflare.com/cloudflare-one/connectio
 
 **Son** : les deux versions ont les mêmes petits effets sonores (à toi de jouer, pas des pions, pion mangé, échange, pion rentré, victoire), fabriqués par le jeu sans fichier audio. Bouton 🔊 en haut de la partie sur le web, « Son : activé / coupé » dans Godot (le choix est retenu).
 
-**Taille des cartes** : petites, moyennes (par défaut) ou grandes, pour la main. Bouton 🃏 en haut de la partie sur le web, « Cartes : … » dans Godot (le choix est retenu). La taille suit aussi la hauteur de l'écran.
+**Options** (bouton ⚙ Options sur le web, « Options » dans Godot, à l'accueil, au salon et en partie ; les choix sont retenus) : **langue** (français ou anglais), **son**, **taille des cartes** de la main (petites, moyennes par défaut, ou grandes ; la taille suit aussi la hauteur de l'écran), et dans Godot le plein écran.
+
+**Langues** : français et anglais. Chaque joueur choisit la sienne : le journal, les messages de la table et les erreurs du serveur s'affichent dans sa langue, et les cartes illustrées aussi (images anglaises dans `web/assets/cards/en/`). Le dictionnaire `web/i18n/en.json` (phrase française → traduction) sert au client web et au jeu Godot ; le test `server/test/i18n.test.js` vérifie que chaque phrase du jeu y a sa traduction (`node server/test-support/i18n-keys.js` liste celles qui manquent).
 
 ### Le jeu Godot en un seul fichier (Tock.exe)
 
@@ -69,10 +71,13 @@ Partage ensuite `https://ton-app.onrender.com`. Dans Godot, colle `wss://ton-app
 - **Niveau des bots**, réglable bot par bot dans le salon par l'hôte (bouton « Niveau ») : **facile** (se trompe souvent), **moyen** (par défaut, se trompe parfois) ou **fort** (joue toujours le meilleur coup qu'il voit). On peut par exemple prendre des adversaires faciles et un partenaire fort. Quel que soit son niveau, un bot ne voit que ses propres cartes et le plateau, jamais celles des autres joueurs ni le paquet ; un joueur déconnecté est remplacé par un pilote automatique de niveau fort.
 - **Les bots jouent en équipe.** À l'échange, un bot regarde le plateau et donne à son partenaire la carte qui l'aide le plus pour ce qu'elle lui coûte : un As ou un Roi si le partenaire n'a aucun pion en jeu (même son seul), un 7 s'il a des adversaires juste devant lui, la carte qui le fait tomber pile sur un adversaire ou rentrer à la maison, un 4 juste après une sortie…
 - **Règles de la table** (choisies par l'hôte dans le salon) :
-  - le 7 mange aussi les pions de son équipe (oui par défaut) ;
+  - **qui mange tout sur son passage** : le **7** (variante, par défaut) ou le **Roi** (règle classique ; le 7 ne mange alors qu'à l'arrivée de chaque pion) ;
+  - cette carte mange aussi les pions de son équipe (oui par défaut) ;
   - un joueur bloqué défausse **toute sa main** s'il n'a aucun pion en jeu (il ne pourrait plus jouer de la donne), sinon une carte (défaut) ; ou toujours une seule carte ;
   - cartes par donne : **5, 4, 4** (classique, par défaut), ou toujours 5 (5, 5 puis 3 avec les cartes restantes du paquet) ;
-  - **jouer avec 2 jokers** (non par défaut). Un joker sort un pion ou avance de 18, puis le joueur pioche une carte et peut rejouer tout de suite, ou plus tard (bouton « Rejouer plus tard »).
+  - **jouer avec 2 jokers** (non par défaut). Un joker sort un pion ou avance de 18, puis le joueur pioche une carte et peut rejouer tout de suite, ou plus tard (bouton « Rejouer plus tard ») ;
+  - **le Valet peut échanger deux de ses propres pions** (non par défaut). Rien ne bouge, ses pions étant identiques : ça revient à passer son tour avec un Valet (bouton « Échanger deux de mes pions »).
+- **Rappel « c'est ton tour »** : 10 secondes après le début de ton tour (ou de l'échange), le son du tour retentit et la ligne d'aide pulse, jusqu'à ce que tu joues. Le son revient toutes les 30 secondes seulement si tu ne touches à rien (sans doute loin de l'écran). Si le jeu n'est pas au premier plan, l'onglet (web) ou la barre des tâches (Godot) le signale aussi.
 - **Déconnexion** : on garde sa place. Après 20 secondes, un pilote automatique joue à sa place jusqu'à son retour. Côté web, un simple rafraîchissement ramène dans la partie, et le bouton « Reprendre la partie » sert si l'onglet a été fermé.
 - En cours de partie, un spectateur peut **prendre la place d'un bot**.
 - Il y a une discussion (chat) dans le salon et pendant la partie.

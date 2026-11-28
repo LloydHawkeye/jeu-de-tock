@@ -38,14 +38,14 @@ Ces règles sont celles appliquées par le serveur (`server/src/engine.js`). Les
 | **As** | Sortir un pion de l'enclos **ou** avancer de 1 |
 | **2, 3, 5, 6, 8, 9, 10** | Avancer d'autant de cases |
 | **4** | **Reculer** de 4 cases |
-| **7** | Avancer de 7, **divisible entre plusieurs pions** (4 + 3, 3 + 2 + 1 + 1…). Le 7 **mange tous les pions sur son passage** |
-| **Valet** | Échanger un de ses pions avec un pion d'une autre couleur |
+| **7** | Avancer de 7, **divisible entre plusieurs pions différents** (4 + 3, 3 + 2 + 1 + 1…). Le 7 **mange tous les pions sur son passage** (🔧 sauf avec la règle classique, où c'est le Roi qui mange) |
+| **Valet** | Échanger un de ses pions avec un pion d'une autre couleur (🔧 option : aussi deux de ses propres pions) |
 | **Dame** | Avancer de 12 |
 | **Roi** | Sortir un pion de l'enclos **ou** avancer de 13 |
 
 ### Le 7 (la variante)
 
-- Les 7 pas peuvent être répartis entre plusieurs pions, chacun utilisé une seule fois. Les morceaux se jouent dans l'ordre choisi.
+- Les 7 pas peuvent être répartis entre plusieurs pions **différents**, chacun utilisé une seule fois (les règles publiées parlent de « pions différents »). Les morceaux se jouent dans l'ordre choisi. Un même pion ne reçoit donc pas deux morceaux : sinon, en s'arrêtant sur chaque pion de son chemin, n'importe quel 7 mangerait tout ce qu'il croise.
 - Le 7 **doit être joué en entier**. S'il est impossible de faire les 7 pas, la carte n'est pas jouable.
 - Chaque pion qui avance avec le 7 **mange tous les pions des cases qu'il traverse et de sa case d'arrivée**, y compris ceux de son équipe. 🔧 Option de la table : le 7 ne mange que les adversaires qu'il croise, et son arrivée suit alors la règle normale.
 - Un pion protégé (voir plus bas) arrête le 7 : on ne peut pas le franchir.
@@ -55,6 +55,8 @@ Ces règles sont celles appliquées par le serveur (`server/src/engine.js`). Les
 ### Le Roi (différence avec la règle officielle)
 
 Le Roi sort un pion ou avance de 13 comme un déplacement normal. Il saute les autres pions et **ne mange que sur sa case d'arrivée**.
+
+🔧 Option de la table « le Roi mange » (règle classique) : c'est le **Roi** qui mange tous les pions qu'il dépasse et celui de sa case d'arrivée, y compris ceux de son équipe (sauf si la table décide de les épargner) ; le **7** se divise toujours entre plusieurs pions différents, mais chacun saute les autres pions et ne mange que sur sa case d'arrivée, comme les autres cartes. Sortir un pion avec le Roi reste un mouvement normal.
 
 ### Les jokers (option de la table) 🔧
 
@@ -69,9 +71,9 @@ Le Roi sort un pion ou avance de 13 comme un déplacement normal. Il saute les a
 - On **saute librement** par-dessus les pions, sauf les pions protégés.
 - **Manger** : un pion qui termine son déplacement sur une case occupée renvoie l'occupant dans son enclos, **même s'il s'agit du partenaire**. On ne peut pas s'arrêter sur son propre pion.
 - **Sortir un pion** (As ou Roi) : le pion va sur sa case départ. Un pion d'une autre couleur qui s'y trouve est mangé. Impossible si un de ses propres pions occupe déjà la case départ.
-- **Pion protégé** 🛡 : un pion qui vient de sortir et qui est encore sur sa case départ ne peut être ni mangé, ni dépassé, ni échangé. Il **bloque tout le monde**, même son propriétaire. La protection disparaît dès qu'il bouge, même s'il revient plus tard sur cette case.
+- **Pion protégé** 🛡 : un pion qui vient de sortir et qui est encore sur sa case départ ne peut être ni mangé, ni dépassé, ni visé par le Valet d'un autre joueur. Il **bloque tout le monde**, même son propriétaire. Son propriétaire peut, lui, le faire partir avec un Valet (voir plus bas). La protection disparaît dès qu'il bouge, même s'il revient plus tard sur cette case.
 - **Le 4** recule sur la piste. On n'entre jamais dans la maison à reculons, et un pion dans la maison ne recule pas.
-- **Le Valet** échange un de ses pions avec un pion d'une autre couleur (adversaire ou partenaire). Les deux pions doivent être sur la piste, et aucun ne doit être protégé.
+- **Le Valet** échange un de ses pions avec un pion d'une autre couleur (adversaire ou partenaire). Les deux pions doivent être sur la piste. Le pion visé ne doit pas être protégé ; le sien peut l'être : un pion qui vient de sortir peut partir par un échange (il perd alors sa protection, et le pion échangé arrive sur sa case départ sans protection). Les règles publiées le permettent (Wikipédia n'exclut que le pion adverse qui vient de sortir ; La Maison du Billard ne protège ce pion que des adversaires), sauf Tock et Deux de Pique, qui l'interdit. 🔧 Option de la table : il peut aussi échanger deux de ses propres pions. Rien ne bouge (deux pions de la même couleur sont identiques) : ça revient à passer son tour en jouant un Valet.
 
 ## La maison
 
@@ -93,4 +95,4 @@ La partie s'arrête dès qu'une équipe a ses 8 pions dans ses maisons, même au
 
 ### Sources et choix
 
-Les règles de base (cartes, échange entre partenaires, protection de la case départ, compte exact pour rentrer, partenaire qu'on peut manger) suivent les règles courantes du Tock / Toc. Les donnes font 5-4-4 cartes, comme dans les règles classiques ; l'option « toujours 5 » distribue 5 cartes à chaque donne. La géométrie (pieu en case 16, départ en case 18) suit les plateaux classiques. La règle du 7 qui mange tout, à la place du Roi, est la variante demandée.
+Les règles de base (cartes, échange entre partenaires, protection de la case départ, compte exact pour rentrer, partenaire qu'on peut manger) suivent les règles courantes du Tock / Toc. Les donnes font 5-4-4 cartes, comme dans les règles classiques ; l'option « toujours 5 » distribue 5 cartes à chaque donne. La géométrie (pieu en case 16, départ en case 18) suit les plateaux classiques. La règle du 7 qui mange tout, à la place du Roi, est la variante demandée ; la règle classique, où c'est le Roi qui « prend le ou les pions dépassés, y compris les siens », est une option de la table. Le 7 se divise entre « pions différents », comme dans les règles publiées. Aucune règle publiée trouvée n'interdit ni n'autorise en toutes lettres d'échanger deux de ses propres pions avec le Valet : c'est une option de la table (non par défaut).

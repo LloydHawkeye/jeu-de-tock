@@ -211,6 +211,86 @@ test('option : le 7 épargne son équipe', () => {
   assert.deepEqual(a.captures, [[1, 0]]);
 });
 
+test('Valet : son propre pion protégé peut partir par un échange, jamais vers un pion protégé', () => {
+  const st = setup({ hands: [['JS'], ['2C'], [], []] });
+  place(st, 0, 0, E.startOf(0), true); // mon pion vient de sortir (protégé)
+  place(st, 1, 0, 30); // adversaire
+  place(st, 3, 0, E.startOf(3), true); // adversaire protégé : jamais visé
+  const pairs = E.legalActions(st, 0).map((a) => `${a.pawn.join('.')}>${a.with.join('.')}`);
+  assert.deepEqual(pairs, ['0.0>1.0']);
+  E.applyAction(st, 0, E.legalActions(st, 0)[0].key);
+  // Échangés, et plus protégés ni l'un ni l'autre.
+  assert.deepEqual([st.board.pawns[0][0], st.board.pawns[1][0]], [30, E.startOf(0)]);
+  assert.deepEqual([st.board.fresh[0][0], st.board.fresh[1][0]], [false, false]);
+});
+
+test('option « échanger ses propres pions » : le Valet échange aussi deux de ses pions, rien ne bouge', () => {
+  const table = (options) => {
+    const st = setup({ hands: [['JS'], ['2C'], [], []], options });
+    place(st, 0, 0, 5);
+    place(st, 0, 1, 7);
+    place(st, 0, 2, 9, true); // protégé : jamais échangé
+    return st;
+  };
+  // Par défaut, interdit : sans autre pion sur la piste, le Valet ne peut pas se jouer.
+  assert.deepEqual(keys(table({})), ['discard|JS']);
+  const st = table({ swapOwn: true });
+  const acts = E.legalActions(st, 0);
+  assert.deepEqual(acts.map((a) => `${a.pawn.join('.')}>${a.with.join('.')}`).sort(), ['0.0>0.1', '0.1>0.0']);
+  assert.match(acts[0].label, /deux de ses pions/);
+  E.applyAction(st, 0, acts[0].key);
+  // Deux pions de la même couleur sont identiques : le plateau ne change pas, le Valet est joué, le tour passe.
+  assert.deepEqual(st.board.pawns[0].slice(0, 3), [7, 5, 9]);
+  assert.deepEqual(st.hands[0], []);
+  assert.equal(st.turn, 1);
+  assert.match(st.log.at(-1).text, /échange deux de ses pions/);
+});
+
+test('règle classique (eater K) : le Roi mange tout sur son passage, le 7 seulement à l’arrivée', () => {
+  const layout = (options) => {
+    const st = setup({ hands: [['KS', '7S'], ['2C'], [], []], options });
+    place(st, 0, 0, 10);
+    place(st, 1, 0, 12); // adversaire
+    place(st, 2, 0, 14); // partenaire
+    place(st, 0, 1, 23); // son propre pion, sur la case d'arrivée du Roi (10 + 13)
+    return st;
+  };
+  // Variante (défaut) : le Roi ne mange qu'à l'arrivée, et ne s'arrête pas sur son propre pion.
+  assert.equal(find(layout({}), (x) => x.card === 'KS' && x.pawn[1] === 0), undefined);
+  const st = layout({ eater: 'K' });
+  const k = find(st, (x) => x.card === 'KS' && x.pawn[1] === 0);
+  assert.deepEqual(k.captures, [
+    [1, 0],
+    [2, 0],
+    [0, 1],
+  ]);
+  // Le 7 saute les pions et ne mange qu'à l'arrivée de chaque pion.
+  assert.deepEqual(find(st, (x) => x.type === 'seven' && x.pawn[1] === 0 && x.steps === 7).captures, []);
+  const s2 = find(st, (x) => x.type === 'seven' && x.pawn[1] === 0 && x.steps === 2);
+  assert.deepEqual(s2.captures, [[1, 0]]);
+  // Divisible entre pions différents : un pion déjà avancé par ce 7 ne reçoit pas d'autre part.
+  E.applyAction(st, 0, s2.key);
+  assert.equal(st.board.pawns[1][0], BASE);
+  assert.ok(!E.legalActions(st, 0).some((a) => a.type === 'seven' && a.pawn[1] === 0));
+  assert.ok(E.legalActions(st, 0).some((a) => a.type === 'seven' && a.pawn[1] === 1 && a.steps === 5));
+
+  // Le Roi mange tout sur son passage, puis se pose sur la case d'arrivée.
+  const st2 = layout({ eater: 'K' });
+  E.applyAction(st2, 0, k.key);
+  assert.equal(st2.board.pawns[0][0], 23);
+  assert.deepEqual([st2.board.pawns[1][0], st2.board.pawns[2][0], st2.board.pawns[0][1]], [BASE, BASE, BASE]);
+});
+
+test('règle classique : le Roi épargne son équipe si la table le décide', () => {
+  const st = setup({ hands: [['KS'], [], [], []], options: { eater: 'K', sevenEatsTeam: false } });
+  place(st, 0, 0, 10);
+  place(st, 1, 0, 12);
+  place(st, 2, 0, 14);
+  const k = find(st, (x) => x.card === 'KS' && x.pawn[1] === 0);
+  assert.deepEqual(k.captures, [[1, 0]]);
+  assert.equal(k.to, 23);
+});
+
 test('le 7 ne franchit pas un pion protégé', () => {
   const st = setup({ hands: [['7S'], [], [], []] });
   place(st, 0, 0, 15);
@@ -361,6 +441,11 @@ test('le même donneur distribue tout le paquet ; il change quand on rebat, et l
 test('donnes 5-4-4 (règle classique), échange avec le partenaire', () => {
   assert.equal(E.normalizeOptions({}).dealMode, 'classic', 'donnes 5-4-4 par défaut');
   assert.deepEqual(E.normalizeOptions({}), { ...E.DEFAULT_OPTIONS }, 'options par défaut');
+  assert.equal(E.normalizeOptions({}).eater, '7', 'le 7 mange tout par défaut');
+  assert.equal(E.normalizeOptions({}).swapOwn, false, 'pas d’échange entre ses propres pions par défaut');
+  assert.equal(E.normalizeOptions({ eater: 'K', swapOwn: true }).eater, 'K');
+  assert.equal(E.normalizeOptions({ eater: 'Q', swapOwn: 'oui' }).eater, '7');
+  assert.equal(E.normalizeOptions({ eater: 'Q', swapOwn: 'oui' }).swapOwn, false);
   assert.equal(E.normalizeOptions({ dealMode: 'five', blockedHand: 'one' }).dealMode, 'five');
   assert.equal(E.normalizeOptions({ dealMode: 'five', blockedHand: 'one' }).blockedHand, 'one');
   const st = E.createGame({ seed: 42, dealer: 0, options: { dealMode: 'classic' } });
@@ -566,7 +651,13 @@ test('niveaux des bots : coups toujours légaux, et le fort bat nettement le fac
 test('parties complètes bot contre bot (invariants à chaque coup)', () => {
   let finished = 0;
   for (let g = 0; g < 12; g++) {
-    const options = { blockedHand: g % 3 === 0 ? 'all' : 'one', sevenEatsTeam: g % 4 !== 1, dealMode: g % 2 ? 'five' : 'classic' };
+    const options = {
+      blockedHand: g % 3 === 0 ? 'all' : 'one',
+      sevenEatsTeam: g % 4 !== 1,
+      dealMode: g % 2 ? 'five' : 'classic',
+      eater: g % 3 === 1 ? 'K' : '7',
+      swapOwn: g % 2 === 0,
+    };
     const st = E.createGame({ seed: 1000 + g, options });
     let rng = 12345 + g;
     const random = () => ((rng = (rng * 1103515245 + 12345) >>> 0) / 2 ** 32);

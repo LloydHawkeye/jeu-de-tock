@@ -183,4 +183,15 @@ static func digest(st: Dictionary) -> String:
 		str(st["winner"]) if st["winner"] != null else "-",
 		_join(evs, ","),
 		lines[-1]["text"] if not lines.is_empty() else "",
+		_msg_key(lines[-1]["m"]) if not lines.is_empty() else "",
 	], "|")
+
+
+## Message traduisible du journal en texte (même format que msgKey() dans make_traces.mjs).
+static func _msg_key(m) -> String:
+	if not (m is Dictionary):
+		return str(m)
+	var parts := []
+	for a in m["args"]:
+		parts.append(_msg_key(a))
+	return "%s(%s)" % [m["tpl"], ", ".join(PackedStringArray(parts))]

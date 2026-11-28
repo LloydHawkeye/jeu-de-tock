@@ -82,11 +82,16 @@ static func normalize_options(o) -> Dictionary:
 	var d: Dictionary = o if o is Dictionary else {}
 	var eats = d.get("sevenEatsTeam", true)
 	var jokers = d.get("jokers", false)
+	var swap_own = d.get("swapOwn", false)
 	return {
 		"blockedHand": "one" if str(d.get("blockedHand", "")) == "one" else "all",
 		"sevenEatsTeam": not (eats is bool and eats == false),
 		"dealMode": "five" if str(d.get("dealMode", "")) == "five" else "classic",
 		"jokers": jokers is bool and jokers == true,
+		# Carte qui mange tout sur son passage : "7" (variante), ou "K" : le Roi (règle classique).
+		"eater": "K" if str(d.get("eater", "")) == "K" else "7",
+		# Le Valet peut aussi échanger deux de ses propres pions (rien ne bouge : ça revient à passer).
+		"swapOwn": swap_own is bool and swap_own == true,
 	}
 
 
@@ -118,19 +123,48 @@ static func sort_hand(hand: Array) -> Array:
 	return h
 
 
-static func rank_word(rank: String) -> String:
+## Message traduisible (journal, discussion, erreurs) : modèle français ({0}, {1}… ; {pN} = nom du joueur N,
+## remplacé par le client) et ses valeurs : texte gardé tel quel, ou message à traduire lui aussi.
+## Le client l'affiche dans la langue du joueur ; msg_text en donne le texte français. Identique au JS.
+static func msg(tpl: String, args := []) -> Dictionary:
+	return {"tpl": tpl, "args": args}
+
+
+static func msg_text(m) -> String:
+	if not (m is Dictionary):
+		return str(m) if m != null else ""
+	# En une passe, comme le JS : une valeur insérée n'est jamais relue.
+	var tpl: String = m["tpl"]
+	var args: Array = m["args"]
+	var out := ""
+	var i := 0
+	while i < tpl.length():
+		if tpl[i] == "{":
+			var j := tpl.find("}", i)
+			var num := tpl.substr(i + 1, j - i - 1) if j > i + 1 else ""
+			if num != "" and num.is_valid_int() and not num.begins_with("+") and not num.begins_with("-"):
+				var k := int(num)
+				out += msg_text(args[k]) if k < args.size() else ""
+				i = j + 1
+				continue
+		out += tpl[i]
+		i += 1
+	return out
+
+
+static func rank_word(rank: String) -> Dictionary:
 	match rank:
 		JOKER:
-			return "un Joker"
+			return msg("un Joker")
 		"A":
-			return "un As"
+			return msg("un As")
 		"J":
-			return "un Valet"
+			return msg("un Valet")
 		"Q":
-			return "une Dame"
+			return msg("une Dame")
 		"K":
-			return "un Roi"
-	return "un %s" % rank
+			return msg("un Roi")
+	return msg("un {0}", [rank])
 
 
 # ------------------------------------------------------------------ hasard (mulberry32, identique au JS)
@@ -307,12 +341,15 @@ static func apply_sim(b: Dictionary, s: int, i: int, res: Dictionary, entering :
 	b["fresh"][s][i] = entering
 
 
-static func can_swap(b: Dictionary, s: int, i: int, os: int, oi: int) -> bool:
-	if s == os:
+## Valet : un de ses pions contre un pion d'une autre couleur, tous deux sur l'anneau. Le pion visé ne doit pas
+## être protégé ; le sien peut l'être (il perd alors sa protection). Identique au JS.
+## own (option swapOwn) : aussi contre un autre de ses propres pions (rien ne bouge), aucun des deux n'étant protégé.
+static func can_swap(b: Dictionary, s: int, i: int, os: int, oi: int, own := false) -> bool:
+	if s == os and (not own or i == oi or b["fresh"][s][i]):
 		return false
 	var a: int = b["pawns"][s][i]
 	var c: int = b["pawns"][os][oi]
-	return is_track(a) and is_track(c) and not b["fresh"][s][i] and not b["fresh"][os][oi]
+	return is_track(a) and is_track(c) and not b["fresh"][os][oi]
 
 
 static func apply_swap(b: Dictionary, s: int, i: int, os: int, oi: int) -> void:
@@ -332,8 +369,22 @@ static func apply_action_to_board(b: Dictionary, a: Dictionary) -> void:
 
 
 # ------------------------------------------------------------------ le 7
-static func seven_mode(opts: Dictionary) -> String:
+# Divisible entre plusieurs pions différents (chaque pion au plus une fois), joué en entier ; il mange tout sur
+# son passage, sauf avec la règle classique où c'est le Roi qui mange.
+
+## Façon de manger de la carte qui mange tout sur son passage (le 7, ou le Roi avec eater "K").
+static func eat_mode(opts: Dictionary) -> String:
 	return "sevenAll" if opts.get("sevenEatsTeam", true) else "sevenOpp"
+
+
+## Le 7 mange tout sur son passage ; avec la règle classique (le Roi mange), il mange à l'arrivée.
+static func seven_mode(opts: Dictionary) -> String:
+	return "normal" if str(opts.get("eater", "7")) == "K" else eat_mode(opts)
+
+
+## Façon d'avancer d'une carte simple : le Roi mange tout sur son passage avec la règle classique.
+static func move_mode(card: String, opts: Dictionary) -> String:
+	return eat_mode(opts) if card_rank(card) == "K" and str(opts.get("eater", "7")) == "K" else "normal"
 
 
 static func is_used(used: Array, s: int, i: int) -> bool:
@@ -425,9 +476,10 @@ static func card_actions(state: Dictionary, seat: int, card: String) -> Array:
 				out.append(a)
 	if pw.has("move"):
 		var mv: int = pw["move"]
+		var mode := move_mode(card, state.get("options", {}))
 		for i in PAWNS:
 			# Quand le compte tombe juste, deux coups : entrer dans la maison, ou passer devant (clé « |piste »).
-			for fo in forward_options(b, cs, i, mv, "normal"):
+			for fo in forward_options(b, cs, i, mv, mode):
 				var res: Dictionary = fo["res"]
 				var piste: bool = fo["piste"]
 				var a := {"key": "move|%s|%d.%d%s" % [card, cs, i, "|piste" if piste else ""], "type": "move", "card": card, "pawn": [cs, i], "steps": mv}
@@ -444,17 +496,18 @@ static func card_actions(state: Dictionary, seat: int, card: String) -> Array:
 				a["label"] = "Reculer de %d%s" % [bk, cap_label(res["captures"])]
 				out.append(a)
 	if pw.get("swap", false):
+		var own: bool = state.get("options", {}).get("swapOwn", false)
 		for i in PAWNS:
 			for os in SEATS:
 				for oi in PAWNS:
-					if can_swap(b, cs, i, os, oi):
+					if can_swap(b, cs, i, os, oi, own):
 						out.append({
 							"key": "swap|%s|%d.%d|%d.%d" % [card, cs, i, os, oi],
 							"type": "swap",
 							"card": card,
 							"pawn": [cs, i],
 							"with": [os, oi],
-							"label": "Échanger avec un pion de {p%d}" % os,
+							"label": "Échanger deux de ses pions (rien ne bouge)" if os == cs else "Échanger avec un pion de {p%d}" % os,
 						})
 	if pw.has("seven"):
 		for o in seven_options(b, seat, int(pw["seven"]), [], state["options"]):
@@ -503,8 +556,9 @@ static func legal_actions(state: Dictionary, seat: int) -> Array:
 
 
 # ------------------------------------------------------------------ déroulement
-static func add_log(state: Dictionary, seat, text: String) -> void:
-	state["log"].append({"seat": seat, "text": text})
+## Ligne du journal : texte français, et message traduisible (m) pour les clients.
+static func add_log(state: Dictionary, seat, m: Dictionary) -> void:
+	state["log"].append({"seat": seat, "text": msg_text(m), "m": m})
 	if state["log"].size() > 300:
 		state["log"] = state["log"].slice(state["log"].size() - 300)
 
@@ -566,7 +620,7 @@ static func start_deal(state: Dictionary) -> void:
 	state["seven"] = null
 	state["replay"] = false
 	state["events"].append({"type": "deal", "dealNo": state["dealNo"], "cards": n})
-	add_log(state, null, "Donne n°%d : %d cartes chacun (donneur : {p%d}). Échangez une carte avec votre partenaire." % [state["dealNo"], n, state["dealer"]])
+	add_log(state, null, msg("Donne n°{0} : {1} cartes chacun (donneur : {2}). Échangez une carte avec votre partenaire.", [str(state["dealNo"]), str(n), "{p%d}" % state["dealer"]]))
 
 
 ## Phase d'échange : chaque joueur donne une carte (face cachée) à son partenaire.
@@ -593,7 +647,7 @@ static func choose_exchange(state: Dictionary, seat: int, card: String) -> Strin
 		state["phase"] = "play"
 		state["turn"] = (int(state["dealer"]) + 1) % SEATS
 		state["events"].append({"type": "exchange"})
-		add_log(state, null, "Cartes échangées. {p%d} commence." % state["turn"])
+		add_log(state, null, msg("Cartes échangées. {0} commence.", ["{p%d}" % state["turn"]]))
 	state["version"] = int(state["version"]) + 1
 	return ""
 
@@ -612,7 +666,7 @@ static func check_win(state: Dictionary) -> bool:
 			state["turn"] = null
 			state["seven"] = null
 			state["events"].append({"type": "win", "team": state["winner"]})
-			add_log(state, null, "Victoire de l'équipe {p%d} et {p%d} !" % [s, partner_of(s)])
+			add_log(state, null, msg("Victoire de l'équipe {0} et {1} !", ["{p%d}" % s, "{p%d}" % partner_of(s)]))
 			return true
 	return false
 
@@ -628,9 +682,9 @@ static func joker_draw(state: Dictionary, seat: int) -> void:
 	state["replay"] = true
 	state["events"].append({"type": "draw", "seat": seat, "count": 1 if card != null else 0})
 	if card != null:
-		add_log(state, seat, "{p%d} pioche une carte et peut rejouer tout de suite ou plus tard." % seat)
+		add_log(state, seat, msg("{0} pioche une carte et peut rejouer tout de suite ou plus tard.", ["{p%d}" % seat]))
 	else:
-		add_log(state, seat, "Le paquet est vide : {p%d} ne pioche rien, mais peut rejouer tout de suite ou plus tard." % seat)
+		add_log(state, seat, msg("Le paquet est vide : {0} ne pioche rien, mais peut rejouer tout de suite ou plus tard.", ["{p%d}" % seat]))
 
 
 static func end_turn(state: Dictionary) -> void:
@@ -647,27 +701,27 @@ static func end_turn(state: Dictionary) -> void:
 	start_deal(state)
 
 
-static func move_text(seat: int, cs: int, a: Dictionary) -> String:
-	var t := ""
+static func move_text(seat: int, cs: int, a: Dictionary) -> Dictionary:
+	var m: Dictionary
 	if a["type"] == "enter":
-		t = "sort un pion"
+		m = msg("sort un pion")
 	elif int(a["steps"]) < 0:
-		t = "recule de %d" % -int(a["steps"])
+		m = msg("recule de {0}", [str(-int(a["steps"]))])
 	else:
-		t = "avance de %d" % int(a["steps"])
+		m = msg("avance de {0}", [str(int(a["steps"]))])
 	if cs != seat:
-		t += " (pion de {p%d})" % cs
+		m = msg("{0} (pion de {1})", [m, "{p%d}" % cs])
 	if is_home(int(a["to"])):
-		t += " et rentre à la maison"
+		m = msg("{0} et rentre à la maison", [m])
 	elif str(a.get("key", "")).ends_with("|piste"):
-		t += " en passant devant sa maison"
+		m = msg("{0} en passant devant sa maison", [m])
 	var caps: Array = a["captures"]
 	if not caps.is_empty():
 		var names := []
 		for c in caps:
 			names.append("{p%d}" % c[0])
-		t += " et mange " + ", ".join(PackedStringArray(names))
-	return t
+		m = msg("{0} et mange {1}", [m, ", ".join(PackedStringArray(names))])
+	return m
 
 
 ## Joue le coup `key` pour `seat`. Renvoie "" ou le message d'erreur.
@@ -694,7 +748,7 @@ static func apply_action(state: Dictionary, seat: int, key: String) -> String:
 			state["events"].append({"type": "move", "pawn": a["pawn"], "from": from, "path": a["path"]})
 			for k in a["captures"].size():
 				state["events"].append({"type": "capture", "pawn": a["captures"][k], "from": cap_from[k]})
-			add_log(state, seat, "{p%d} joue %s : %s." % [seat, rank_word(card_rank(a["card"])), move_text(seat, s, a)])
+			add_log(state, seat, msg("{0} joue {1} : {2}.", ["{p%d}" % seat, rank_word(card_rank(a["card"])), move_text(seat, s, a)]))
 			if card_rank(a["card"]) == JOKER:
 				# Le joker ne termine pas le tour : on pioche, puis on rejoue tout de suite ou plus tard.
 				if not check_win(state):
@@ -703,7 +757,7 @@ static func apply_action(state: Dictionary, seat: int, key: String) -> String:
 				end_turn(state)
 		"pass":
 			state["events"].append({"type": "pass", "seat": seat})
-			add_log(state, seat, "{p%d} garde ses cartes pour plus tard." % seat)
+			add_log(state, seat, msg("{0} garde ses cartes pour plus tard.", ["{p%d}" % seat]))
 			end_turn(state)
 		"swap":
 			var s2: int = a["pawn"][0]
@@ -715,8 +769,16 @@ static func apply_action(state: Dictionary, seat: int, key: String) -> String:
 			play_card(state, seat, a["card"])
 			apply_swap(b, s2, i2, os, oi)
 			state["events"].append({"type": "swap", "a": a["pawn"], "b": a["with"], "aFrom": a_from, "bFrom": b_from})
-			var who := "" if s2 == seat else " (pion de {p%d})" % s2
-			add_log(state, seat, "{p%d} joue un Valet : échange un pion%s avec un pion de {p%d}." % [seat, who, os])
+			var p := "{p%d}" % seat
+			if os == s2:
+				if s2 == seat:
+					add_log(state, seat, msg("{0} joue un Valet : échange deux de ses pions (rien ne bouge).", [p]))
+				else:
+					add_log(state, seat, msg("{0} joue un Valet : échange deux pions de {1} (rien ne bouge).", [p, "{p%d}" % s2]))
+			elif s2 == seat:
+				add_log(state, seat, msg("{0} joue un Valet : échange un pion avec un pion de {1}.", [p, "{p%d}" % os]))
+			else:
+				add_log(state, seat, msg("{0} joue un Valet : échange un pion (pion de {1}) avec un pion de {2}.", [p, "{p%d}" % s2, "{p%d}" % os]))
 			end_turn(state)
 		"seven":
 			if state["seven"] == null:
@@ -738,7 +800,10 @@ static func apply_action(state: Dictionary, seat: int, key: String) -> String:
 			var rest: int = sv["remaining"]
 			var as_move: Dictionary = a.duplicate()
 			as_move["type"] = "move"
-			add_log(state, seat, "{p%d} joue le 7 : %s%s." % [seat, move_text(seat, s3, as_move), " (reste %d)" % rest if rest != 0 else ""])
+			if rest != 0:
+				add_log(state, seat, msg("{0} joue le 7 : {1} (reste {2}).", ["{p%d}" % seat, move_text(seat, s3, as_move), str(rest)]))
+			else:
+				add_log(state, seat, msg("{0} joue le 7 : {1}.", ["{p%d}" % seat, move_text(seat, s3, as_move)]))
 			if rest == 0 or team_done(b, seat):
 				var card: String = sv["card"]
 				state["seven"] = null
@@ -748,19 +813,19 @@ static func apply_action(state: Dictionary, seat: int, key: String) -> String:
 			state["board"] = state["seven"]["snapshot"]
 			state["seven"] = null
 			state["events"].append({"type": "reset"})
-			add_log(state, seat, "{p%d} annule son 7." % seat)
+			add_log(state, seat, msg("{0} annule son 7.", ["{p%d}" % seat]))
 		"discard":
 			play_card(state, seat, a["card"])
 			state["lastPlay"] = null
 			state["events"].append({"type": "discard", "seat": seat, "count": 1})
-			add_log(state, seat, "{p%d} ne peut rien jouer et défausse une carte." % seat)
+			add_log(state, seat, msg("{0} ne peut rien jouer et défausse une carte.", ["{p%d}" % seat]))
 			end_turn(state)
 		"discard_all":
 			var n: int = state["hands"][seat].size()
 			state["discard"].append_array(state["hands"][seat])
 			state["hands"][seat] = []
 			state["events"].append({"type": "discard", "seat": seat, "count": n})
-			add_log(state, seat, "{p%d} ne peut rien jouer et défausse sa main (%d cartes)." % [seat, n])
+			add_log(state, seat, msg("{0} ne peut rien jouer et défausse sa main ({1} cartes).", ["{p%d}" % seat, str(n)]))
 			end_turn(state)
 		_:
 			return "Coup inconnu."

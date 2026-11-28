@@ -3,7 +3,11 @@
  * Si des images sont déposées dans web/assets/cards/ (voir CARTES.md), elles sont utilisées à la place :
  *   7H.png (carte précise) > 7.png (toutes les couleurs) > dessin du jeu ; dos : back.png
  * Jokers (variante) : JKR (rouge) et JKB (noir) ; images JKR.png / JKB.png, ou JK.png / JOKER.png pour les deux.
+ * Règle classique (le Roi mange tout, pas le 7) : 7H-classique.png / 7-classique.png et KH-mangeur.png /
+ * K-mangeur.png ; sans ces images, le 7 et le Roi sont dessinés par le jeu (les autres images disent l'inverse).
  */
+import { t, getLang } from './i18n.js';
+
 export const RANK_NAME = { A: 'As', J: 'Valet', Q: 'Dame', K: 'Roi', JK: 'Joker' };
 export const RANK_CORNER = { A: 'A', J: 'V', Q: 'D', K: 'R', JK: '★' };
 export const SUIT_SYMBOL = { S: '♠', H: '♥', D: '♦', C: '♣' };
@@ -33,17 +37,35 @@ export const CARD_POWERS = {
   JK: { big: '+18', ribbon: 'PIOCHE + REJOUE', text: 'Sortir un pion', small: 'ou avancer de 18', note: 'puis pioche une carte et rejoue' },
 };
 
+/** Règle classique (option de la table eater: 'K') : c'est le Roi qui mange tout sur son passage, pas le 7. */
+const KING_EATS_POWERS = {
+  7: { big: '+7', text: 'Avancer de 7', small: 'divisible entre tes pions' },
+  K: { big: '+13', ribbon: 'MANGE TOUT', text: 'Sortir un pion', small: 'ou avancer de 13', note: 'mange tous les pions sur son passage' },
+};
+/** Images propres à la règle classique (7H-classique.png, K-mangeur.png…). */
+const KING_EATS_IMAGES = { 7: 'CLASSIQUE', K: 'MANGEUR' };
+let eater = '7';
+/** Règles de la table qui changent les cartes : la carte qui mange tout (« 7 » ou « K »). */
+export function setCardRules(options) {
+  eater = options?.eater === 'K' ? 'K' : '7';
+}
+/** Carte qui mange tout sur son passage avec les règles de la table : « 7 » ou « K ». */
+export const eaterRank = () => eater;
+const powerOf = (r) => (eater === 'K' && KING_EATS_POWERS[r]) || CARD_POWERS[r];
+
 export const rankOf = (id) => id.slice(0, -1);
 export const suitOf = (id) => id.slice(-1);
 export function cardName(id) {
   const r = rankOf(id);
-  return `${RANK_NAME[r] ?? r} ${SUIT_SYMBOL[suitOf(id)] ?? ''}`.trim();
+  return `${RANK_NAME[r] ? t(RANK_NAME[r]) : r} ${SUIT_SYMBOL[suitOf(id)] ?? ''}`.trim();
 }
+/** Lettre du coin : V, D, R en français ; J, Q, K en anglais. */
+const cornerOf = (r) => (getLang() === 'fr' ? (RANK_CORNER[r] ?? r) : r === 'JK' ? '★' : r);
 export function powerText(id) {
-  const p = CARD_POWERS[rankOf(id)];
+  const p = powerOf(rankOf(id));
   if (!p) return '';
-  const t = [p.text, p.small].filter(Boolean).join(' ');
-  return p.note ? `${t}, ${p.note}` : t;
+  const txt = [p.text, p.small].filter(Boolean).map((x) => t(x)).join(' ');
+  return p.note ? `${txt}, ${t(p.note)}` : txt;
 }
 
 // ------------------------------------------------------------ images personnalisées
@@ -52,24 +74,36 @@ const images = new Map();
 export const cardImageCount = () => images.size;
 const ALIASES = { ROI: 'K', DAME: 'Q', VALET: 'J', AS: 'A', DOS: 'BACK', JOKER: 'JK' };
 
-export async function loadCardImages(httpBase = '') {
+/**
+ * Charge les images de cartes du serveur : celles de web/assets/cards/, puis, dans une autre langue, celles de
+ * son dossier (web/assets/cards/en/…) qui les remplacent carte par carte.
+ */
+export async function loadCardImages(httpBase = '', lang = 'fr') {
   try {
     const res = await fetch(`${httpBase}/api/cards`, { cache: 'no-cache' });
     if (!res.ok) return;
-    const { base, files } = await res.json();
-    for (const f of files) {
-      let key = f.replace(/\.[^.]+$/, '').toUpperCase();
-      const m = key.match(/^(ROI|DAME|VALET|AS|DOS|JOKER)(.?)$/);
-      if (m) key = ALIASES[m[1]] + m[2];
-      images.set(key, `${httpBase}${base}${encodeURIComponent(f)}`);
-    }
+    const { base, files, langs } = await res.json();
+    images.clear();
+    const add = (dir, list) => {
+      for (const f of list || []) {
+        let key = f.replace(/\.[^.]+$/, '').toUpperCase();
+        const m = key.match(/^(ROI|DAME|VALET|AS|DOS|JOKER)(.?)$/);
+        if (m) key = ALIASES[m[1]] + m[2];
+        images.set(key, `${httpBase}${dir}${encodeURIComponent(f)}`);
+      }
+    };
+    add(base, files);
+    if (lang !== 'fr' && langs?.[lang]) add(langs[lang].base, langs[lang].files);
   } catch {
     /* pas d'images : cartes dessinées */
   }
 }
 
 function imageFor(id) {
-  return images.get(id.toUpperCase()) ?? images.get(rankOf(id).toUpperCase()) ?? null;
+  const r = rankOf(id).toUpperCase();
+  const variant = eater === 'K' && KING_EATS_IMAGES[r];
+  if (variant) return images.get(`${id.toUpperCase()}-${variant}`) ?? images.get(`${r}-${variant}`) ?? null;
+  return images.get(id.toUpperCase()) ?? images.get(r) ?? null;
 }
 
 /** Crée l'élément DOM d'une carte. */
@@ -92,17 +126,17 @@ export function renderCard(id, { back = false } = {}) {
     el.title = `${cardName(id)} — ${powerText(id)}`;
     return el;
   }
-  const p = CARD_POWERS[r] ?? { big: r, text: '' };
+  const p = powerOf(r) ?? { big: r, text: '' };
   if (RED.has(s)) el.classList.add('red');
-  if (r === '7') el.classList.add('seven');
+  if (r === eater) el.classList.add('eater', `eater-${r}`);
   if (r === 'JK') el.classList.add('joker');
-  const corner = `<b>${RANK_CORNER[r] ?? r}</b><i>${SUIT_SYMBOL[s] ?? ''}</i>`;
+  const corner = `<b>${cornerOf(r)}</b><i>${SUIT_SYMBOL[s] ?? ''}</i>`;
   el.innerHTML = `
     <div class="c-corner tl">${corner}</div>
     ${p.icon ?? `<div class="c-big">${p.big}</div>`}
-    ${p.pill ? `<div class="pill">${p.pill}</div>` : ''}
-    ${p.ribbon ? `<div class="ribbon">${p.ribbon}</div>` : ''}
-    <div class="c-text"><strong>${p.text}</strong>${p.small ? `<small>${p.small}</small>` : ''}</div>
+    ${p.pill ? `<div class="pill">${t(p.pill)}</div>` : ''}
+    ${p.ribbon ? `<div class="ribbon">${t(p.ribbon)}</div>` : ''}
+    <div class="c-text"><strong>${t(p.text)}</strong>${p.small ? `<small>${t(p.small)}</small>` : ''}</div>
     <div class="c-corner br">${corner}</div>`;
   el.title = `${cardName(id)} — ${powerText(id)}`;
   return el;

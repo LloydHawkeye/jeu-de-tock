@@ -107,7 +107,7 @@ func _draw() -> void:
 		# Pastille « reçue » (donnée par le partenaire) ou « piochée » (avec un joker).
 		var font := get_theme_default_font()
 		var fs := int(w * 0.11)
-		var label := "reçue" if received else "piochée"
+		var label := D.L.t("reçue") if received else D.L.t("piochée")
 		var bw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + fs * 1.0
 		var br := Rect2(rect.position.x + w - bw - w * 0.04, rect.position.y + w * 0.04, bw, fs * 1.5)
 		draw_style_box(_box(Color("#3b82f6") if received else Color("#7c4dce"), fs), br)
@@ -191,13 +191,14 @@ func _draw_face(rect: Rect2) -> void:
 	var joker := r == "JK"
 	var red := s == "H" or s == "D" or s == "R" # R : joker rouge
 	var ink := Color("#c3262f") if red else Color("#222222")
-	var p: Dictionary = D.CARD_POWERS.get(r, {})
-	if r == "7":
+	var p: Dictionary = D.card_power(r)
+	var king_eats := r == "K" and D.eater == "K" # règle classique : le Roi mange tout, bandeau comme le joker
+	if r == D.eater: # la carte qui mange tout sur son passage (le 7, ou le Roi)
 		draw_style_box(_box(Color("#ffe8cf"), w * 0.09), rect)
 	elif joker:
 		draw_style_box(_box(Color("#ebe0ff"), w * 0.09), rect)
 	# Coins : rang + couleur (haut gauche, et retourné en bas à droite) ; une étoile pour le joker
-	var corner: String = D.RANK_CORNER.get(r, r)
+	var corner: String = D.corner_of(r)
 	var fc := int(w * 0.16)
 	for k in 2:
 		if k == 1:
@@ -219,7 +220,7 @@ func _draw_face(rect: Rect2) -> void:
 	var text_min := o.y + h * 0.42 # la description ne remonte pas plus haut (sous la pastille ou le bandeau)
 	if p.has("pill"):
 		var fp := int(w * 0.085)
-		var pill: String = p["pill"]
+		var pill: String = D.L.t(p["pill"])
 		var pw := w * 0.58
 		var pr := Rect2(o.x + (w - pw) * 0.5, o.y + h * 0.46, pw, fp * 1.6)
 		draw_style_box(_box(Color("#1f7a4d"), fp), pr)
@@ -228,23 +229,23 @@ func _draw_face(rect: Rect2) -> void:
 	if p.has("ribbon"):
 		var fr := int(w * 0.085)
 		# Le texte du joker tient sur 3 lignes : son bandeau monte un peu pour ne pas le cacher.
-		draw_set_transform(o + Vector2(w * 0.5, h * (0.47 if joker else 0.52)), -0.14, Vector2.ONE)
+		draw_set_transform(o + Vector2(w * 0.5, h * (0.47 if joker or king_eats else 0.52)), -0.14, Vector2.ONE)
 		# Bandeau penché : un rectangle penché a des bords en escalier, un contour lissé les adoucit.
 		var band := Color("#6b3fb5") if joker else Color("#b3261e")
 		var pts := PackedVector2Array([Vector2(-w * 0.5, -fr * 0.85), Vector2(w * 0.5, -fr * 0.85), Vector2(w * 0.5, fr * 0.85), Vector2(-w * 0.5, fr * 0.85)])
 		draw_colored_polygon(pts, band)
 		pts.append(pts[0])
 		draw_polyline(pts, band, 1.0, true)
-		draw_string(_turned_font(font), Vector2(-w * 0.5, fr * 0.38), p["ribbon"], HORIZONTAL_ALIGNMENT_CENTER, w, fr, Color.WHITE)
+		draw_string(_turned_font(font), Vector2(-w * 0.5, fr * 0.38), D.L.t(p["ribbon"]), HORIZONTAL_ALIGNMENT_CENTER, w, fr, Color.WHITE)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		# Bord bas du bandeau penché, au-dessus du texte (centré sur 66 % de la largeur).
-		text_min = o.y + h * (0.47 if joker else 0.52) + fr * 0.85 + w * 0.33 * sin(0.14) + h * 0.01
+		text_min = o.y + h * (0.47 if joker or king_eats else 0.52) + fr * 0.85 + w * 0.33 * sin(0.14) + h * 0.01
 	# Description
 	if not compact:
 		var ft := int(w * 0.092)
-		var text: String = p.get("text", "")
+		var text: String = D.L.t(p.get("text", ""))
 		if p.has("small"):
-			text += "\n" + str(p["small"])
+			text += "\n" + D.L.t(str(p["small"]))
 		var tw := w * 0.66
 		var block := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, tw, ft)
 		# Texte trop long (Valet : 4 lignes) : il rétrécit plutôt que de passer sous la pastille.

@@ -38,6 +38,7 @@
 
         <div class="home-foot">
           <button class="btn link" type="button" data-open-rules>Règles du jeu</button>
+          <button class="btn link" type="button" data-open-options>⚙ Options</button>
           <span id="conn-status" class="conn">Connexion…</span>
         </div>
       </div>
@@ -52,6 +53,7 @@
             <div id="lobby-code" class="room-code">-----</div>
           </div>
           <div class="lobby-head-actions">
+            <button class="btn ghost" type="button" data-open-options>⚙ Options</button>
             <button class="btn ghost" type="button" data-open-rules>Règles</button>
             <button id="btn-leave-lobby" class="btn ghost" type="button">Quitter</button>
           </div>
@@ -105,7 +107,7 @@
           <span id="game-deal" class="muted small"></span>
         </div>
         <div class="tb-right">
-          <button class="icon-btn" id="btn-card-size" type="button" title="Taille des cartes" aria-label="Taille des cartes">🃏</button>
+          <button class="icon-btn" type="button" data-open-options title="Options (langue, son, taille des cartes)" aria-label="Options">⚙</button>
           <button class="icon-btn" id="btn-sound" type="button" title="Son activé / coupé" aria-label="Son">🔊</button>
           <button class="icon-btn" type="button" data-open-rules title="Règles" aria-label="Règles">?</button>
           <button class="icon-btn" id="btn-leave-game" type="button" title="Quitter la partie" aria-label="Quitter">✕</button>
@@ -166,25 +168,67 @@
         <h2>Règles du Tock — variante « le 7 mange tout »</h2>
         <button class="icon-btn" value="close" aria-label="Fermer">✕</button>
       </header>
-      <div class="rules-body">
+      <div class="rules-body" data-lang="fr">
         <p><b>But :</b> être la première équipe à rentrer ses <b>8 pions</b> (les siens et ceux du partenaire) dans ses maisons. Les partenaires sont face à face : <b>Rouge &amp; Jaune</b> contre <b>Bleu &amp; Vert</b>.</p>
         <p><b>Donnes :</b> 5 cartes, puis 4, puis 4 : le paquet de 52 est alors épuisé, et rebattu. Le même donneur distribue tout le paquet ; quand on le rebat, le joueur à sa gauche devient donneur. Le joueur à gauche du donneur commence chaque donne. Règle de table « toujours 5 » : 5 cartes à chaque donne, la dernière donne du paquet n'en a que 3 (les cartes restantes). Au début de chaque donne, chacun donne <b>une carte face cachée à son partenaire</b>.</p>
         <p><b>Tour :</b> on joue une carte et on applique son pouvoir. Si une carte est jouable, on est obligé de jouer. Si aucune ne l'est, on défausse une carte ; et un joueur qui n'a aucun pion en jeu (il ne pourrait plus jouer de la donne) défausse toute sa main d'un coup. Règle de table « une carte » : il ne défausse qu'une carte par tour.</p>
         <table class="rules-cards">
-          <tr><th>As</th><td>Sortir un pion de l'enclos <i>ou</i> avancer de 1</td></tr>
-          <tr><th>Roi</th><td>Sortir un pion <i>ou</i> avancer de 13 (mange seulement à l'arrivée)</td></tr>
-          <tr><th>Dame</th><td>Avancer de 12</td></tr>
-          <tr><th>Valet</th><td>Échanger un de ses pions avec un pion d'une autre couleur (sur l'anneau, non protégé)</td></tr>
-          <tr class="hl"><th>7</th><td>Avancer de 7, <b>divisible</b> entre plusieurs pions (4 + 3, 3 + 2 + 1 + 1…). Il doit être joué en entier et <b>mange tous les pions sur son passage</b> !</td></tr>
-          <tr><th>4</th><td>Reculer de 4</td></tr>
-          <tr><th>2 3 5 6 8 9 10</th><td>Avancer d'autant de cases</td></tr>
-          <tr><th>Joker</th><td>Variante de table (2 jokers) : sortir un pion <i>ou</i> avancer de 18, puis <b>piocher une carte</b> et rejouer tout de suite <i>ou</i> plus tard</td></tr>
+          <tr data-card="AH"><th>As</th><td>Sortir un pion de l'enclos <i>ou</i> avancer de 1</td></tr>
+          <tr data-card="KS"><th>Roi</th><td>Sortir un pion <i>ou</i> avancer de 13 (mange seulement à l'arrivée ; avec la règle classique, il mange tous les pions sur son passage)</td></tr>
+          <tr data-card="QH"><th>Dame</th><td>Avancer de 12</td></tr>
+          <tr data-card="JD"><th>Valet</th><td>Échanger un de ses pions avec un pion d'une autre couleur, sur la piste. Le pion visé ne doit pas être protégé ; le sien peut l'être. Règle de table : aussi deux de ses propres pions (rien ne bouge : ça revient à passer)</td></tr>
+          <tr data-card="7C" class="hl"><th>7</th><td>Avancer de 7, <b>divisible</b> entre plusieurs pions différents (4 + 3, 3 + 2 + 1 + 1…), chaque pion n'en recevant qu'une part. Il doit être joué en entier et <b>mange tous les pions sur son passage</b> ! (Avec la règle classique, c'est le Roi qui mange : le 7 ne mange qu'à l'arrivée de chaque pion.)</td></tr>
+          <tr data-card="4S"><th>4</th><td>Reculer de 4</td></tr>
+          <tr data-card="9D"><th>2 3 5 6 8 9 10</th><td>Avancer d'autant de cases</td></tr>
+          <tr data-card="JKR"><th>Joker</th><td>Variante de table (2 jokers) : sortir un pion <i>ou</i> avancer de 18, puis <b>piocher une carte</b> et rejouer tout de suite <i>ou</i> plus tard</td></tr>
         </table>
         <p><b>Jokers (option de la table) :</b> le paquet a 54 cartes, mais les donnes n'en distribuent que 52 ; les 2 qui restent servent aux pioches des jokers. Après un joker, on pioche une carte du paquet en cours, puis on peut rejouer tout de suite, ou garder ses cartes pour plus tard (bouton « Rejouer plus tard »). En fin de donne, un joueur qui a encore des cartes continue à jouer seul jusqu'à les avoir toutes jouées.</p>
         <p><b>Manger :</b> un pion qui termine son déplacement sur un autre pion le renvoie dans son enclos — même celui du partenaire. On ne peut pas s'arrêter sur son propre pion. On saute librement par-dessus les autres pions.</p>
-        <p><b>Pion protégé :</b> un pion qui vient de sortir, posé sur sa case départ (🛡), ne peut être ni mangé, ni dépassé, ni échangé tant qu'il n'a pas bougé. Il bloque tout le monde !</p>
+        <p><b>Qui mange tout sur son passage (règle de la table) :</b> le <b>7</b> (variante, par défaut), ou le <b>Roi</b> comme dans la règle classique. Cette carte mange tous les pions qu'elle dépasse et celui de sa case d'arrivée, y compris ceux de son équipe (sauf si la table décide de les épargner).</p>
+        <p><b>Pion protégé :</b> un pion qui vient de sortir, posé sur sa case départ (🛡), ne peut être ni mangé, ni dépassé, ni visé par un Valet tant qu'il n'a pas bougé. Il bloque tout le monde ! Son propriétaire peut, lui, le faire partir avec un Valet : il perd alors sa protection.</p>
         <p><b>Maison :</b> on y entre depuis le <b>pieu</b> (la flèche, 2 cases avant sa case départ), au compte exact ; sinon on continue et on refait un tour. Avec le compte exact, on peut aussi choisir de passer devant sa maison et de continuer sur la piste. Pas de saut dans la maison, et jamais à reculons. <i>Astuce : sortir un pion puis reculer de 4 le place à 2 cases de sa maison.</i></p>
         <p><b>Partenaire :</b> quand tous vos pions sont rentrés, vous jouez ceux de votre partenaire — y compris le reste d'un 7.</p>
+      </div>
+      <div class="rules-body" data-lang="en" hidden>
+        <p><b>Goal:</b> be the first team to bring all <b>8 pawns</b> (yours and your partner's) into their homes. Partners sit face to face: <b>Red &amp; Yellow</b> against <b>Blue &amp; Green</b>.</p>
+        <p><b>Deals:</b> 5 cards, then 4, then 4: the 52-card deck is then used up and reshuffled. The same dealer deals the whole deck; when it is reshuffled, the player on their left becomes the dealer. The player left of the dealer starts each deal. Table rule “always 5”: 5 cards each deal, the last deal of the deck has only 3 (the remaining cards). At the start of each deal, everyone gives <b>one face-down card to their partner</b>.</p>
+        <p><b>Turn:</b> play a card and apply its power. If a card can be played, you must play. If none can, discard one card; a player with no pawn in play (who could not play for the rest of the deal) discards their whole hand at once. Table rule “one card”: they only discard one card per turn.</p>
+        <table class="rules-cards">
+          <tr data-card="AH"><th>Ace</th><td>Bring a pawn out of the pen <i>or</i> move 1</td></tr>
+          <tr data-card="KS"><th>King</th><td>Bring a pawn out <i>or</i> move 13 (captures only where it lands; with the classic rule, it captures every pawn it passes)</td></tr>
+          <tr data-card="QH"><th>Queen</th><td>Move 12</td></tr>
+          <tr data-card="JD"><th>Jack</th><td>Swap one of your pawns with a pawn of another colour, on the track. The targeted pawn must not be protected; yours may be. Table rule: also two of your own pawns (nothing moves: it amounts to passing)</td></tr>
+          <tr data-card="7C" class="hl"><th>7</th><td>Move 7, <b>split</b> between several different pawns (4 + 3, 3 + 2 + 1 + 1…), each pawn getting only one part. It must be played in full and <b>captures every pawn it passes</b>! (With the classic rule, the King is the one that captures: the 7 only captures where each pawn lands.)</td></tr>
+          <tr data-card="4S"><th>4</th><td>Move back 4</td></tr>
+          <tr data-card="9D"><th>2 3 5 6 8 9 10</th><td>Move that many spaces</td></tr>
+          <tr data-card="JKR"><th>Joker</th><td>Table option (2 jokers): bring a pawn out <i>or</i> move 18, then <b>draw a card</b> and play again right away <i>or</i> later</td></tr>
+        </table>
+        <p><b>Jokers (table option):</b> the deck has 54 cards, but the deals only hand out 52; the 2 left over are used for joker draws. After a joker, you draw a card from the current deck, then you may play again right away, or keep your cards for later (“Play later” button). At the end of a deal, a player who still has cards keeps playing alone until they have played them all.</p>
+        <p><b>Capturing:</b> a pawn that ends its move on another pawn sends it back to its pen — even your partner's. You cannot stop on your own pawn. You freely jump over the other pawns.</p>
+        <p><b>Who captures everything it passes (table rule):</b> the <b>7</b> (house rule, default), or the <b>King</b> as in the classic rule. That card captures every pawn it passes and the one on the square where it lands, including your team's (unless the table decides to spare them).</p>
+        <p><b>Protected pawn:</b> a pawn that has just come out, standing on its start square (🛡), cannot be captured, passed or targeted by a Jack until it has moved. It blocks everyone! Its owner may move it away with a Jack: it then loses its protection.</p>
+        <p><b>Home:</b> you enter it from the <b>stake</b> (the arrow, 2 squares before your start square), with the exact count; otherwise you keep going and go round again. With the exact count, you may also choose to go past your home and keep going on the track. No jumping inside the home, and never backwards. <i>Tip: bringing a pawn out then moving back 4 puts it 2 squares from its home.</i></p>
+        <p><b>Partner:</b> once all your pawns are home, you play your partner's — including the rest of a 7.</p>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="options-dialog">
+    <form method="dialog" class="rules options-dlg">
+      <header>
+        <h2>Options</h2>
+        <button class="icon-btn" value="close" aria-label="Fermer">✕</button>
+      </header>
+      <div class="options-body">
+        <label class="opt-row"><span>Langue</span><select id="opt-lang" data-no-i18n></select></label>
+        <label class="opt-row"><span>Son</span><input type="checkbox" id="opt-sound"></label>
+        <div class="opt-row"><span>Taille des cartes de la main</span>
+          <div class="choices">
+            <label><input type="radio" name="opt-card-size" value="0"> petites</label>
+            <label><input type="radio" name="opt-card-size" value="1"> moyennes</label>
+            <label><input type="radio" name="opt-card-size" value="2"> grandes</label>
+          </div>
+        </div>
       </div>
     </form>
   </dialog>

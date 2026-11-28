@@ -54,7 +54,14 @@ export function digest(st) {
     st.winner ?? '-',
     st.events.map((e) => e.type).join(','),
     last,
+    st.log.length ? msgKey(st.log[st.log.length - 1].m) : '',
   ].join('|');
+}
+
+/** Message traduisible du journal en texte (même format que _msg_key() dans engine_check.gd). */
+function msgKey(m) {
+  if (m === null || typeof m !== 'object') return String(m);
+  return `${m.tpl}(${m.args.map(msgKey).join(', ')})`;
 }
 
 /** Un coup légal en texte : même format que action_text() dans engine_check.gd. */
@@ -96,6 +103,8 @@ for (let g = 0; g < GAMES; g++) {
           sevenEatsTeam: !(g & 4),
           dealMode: g & 8 ? 'five' : 'classic',
           jokers: g % 3 === 2, // une partie sur trois avec les 2 jokers (pioche, rejouer tout de suite ou plus tard)
+          eater: g % 5 < 2 ? 'K' : '7', // règle classique : le Roi mange tout sur son passage, le 7 à l'arrivée
+          swapOwn: g % 7 < 3, // le Valet peut aussi échanger deux de ses propres pions
         };
   const seed = 1000 + g * 7919;
   const dealer = g % 4;
