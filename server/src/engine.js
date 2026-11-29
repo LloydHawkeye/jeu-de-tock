@@ -149,6 +149,8 @@ function rankWord(rank) {
       return msg('une Dame');
     case 'K':
       return msg('un Roi');
+    case '8':
+      return msg('un 8'); // « an 8 » en anglais
     default:
       return msg('un {0}', rank);
   }

@@ -564,7 +564,7 @@ func _draw() -> void:
 	# Lignes gravées de la piste
 	draw_polyline(_band_outer, INK, 2.6, true)
 	draw_polyline(_band_inner, INK, 2.6, true)
-	_text(font, Vector2(108, 500), "TOCK", 46, INK)
+	_text(font, Vector2(108, 500), "TOCK!", 46, INK)
 
 	# Maisons et flèches des pieux
 	for s in D.SEATS:

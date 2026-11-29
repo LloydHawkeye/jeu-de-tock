@@ -326,7 +326,7 @@ function afterState(prev) {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) document.title = t('Tock — petits chevaux canadiens');
+  if (!document.hidden) document.title = t('Tock! — Les petits chevaux canadiens');
 });
 
 // ======================================================================== rappel « c'est ton tour »

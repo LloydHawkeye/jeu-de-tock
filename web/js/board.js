@@ -219,7 +219,7 @@ export class Board {
 
     // Inscription dans l'encoche de gauche
     const t = el('text', { x: 108, y: 514, 'text-anchor': 'middle', class: 'board-engrave' }, g);
-    t.textContent = 'TOCK';
+    t.textContent = 'TOCK!';
 
     // Maisons : trous peints en diagonale depuis la pointe
     for (let s = 0; s < SEATS; s++) {

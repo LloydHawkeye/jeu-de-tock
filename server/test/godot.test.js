@@ -34,11 +34,58 @@ test('Godot : lecture des liens d’invitation collés', { skip }, () => {
   assert.match(runGodotScript('res://tests/address_check.gd'), / 0 erreur\(s\)/);
 });
 
-test('Godot : explications quand le tunnel cloudflared ne s’ouvre pas', { skip }, () => {
-  assert.match(runGodotScript('res://tests/tunnel_check.gd'), / 0 erreur\(s\)/);
+/**
+ * Jeu en ligne par Epic Online Services : il faut Internet, l'extension EOSG et les identifiants du jeu
+ * (godot/scripts/online/eos_credentials.gd). Lancés seulement avec TOCK_EOS=1 en plus de GODOT.
+ */
+const skipEos = skip || (!process.env.TOCK_EOS && 'variable TOCK_EOS non définie (jeu en ligne : Internet et identifiants Epic)');
+
+/** Lance le jeu Godot (sans fenêtre) et rend sa sortie au fil de l'eau. */
+function startGodot(t, args) {
+  const proc = spawn(GODOT, ['--headless', '--path', project, '--', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const log = { text: '' };
+  proc.stdout.on('data', (d) => (log.text += d));
+  proc.stderr.on('data', (d) => (log.text += d));
+  const done = new Promise((resolve) => proc.on('exit', resolve));
+  t.after(() => {
+    if (proc.exitCode !== null) return;
+    if (process.platform === 'win32') spawn('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
+    else proc.kill();
+  });
+  return { proc, log, done };
+}
+
+async function waitFor(log, re, ms) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    const m = log.text.match(re);
+    if (m) return m;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error(`attendu ${re} :\n${log.text.slice(-3000)}`);
+}
+
+test('Godot en ligne (EOS) : connexion, annonce, recherche par code et liste publique', { skip: skipEos, timeout: 180_000 }, () => {
+  // Une scène (et pas « -s ») : il faut les autoloads de l'extension EOSG et d'Online.
+  const out = execFileSync(GODOT, ['--headless', '--path', project, 'res://tests/online_smoke.tscn'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 170_000,
+  });
+  assert.match(out, /Jeu en ligne \(EOS\) : 0 erreur\(s\)/, out.slice(-3000));
 });
 
-test('Godot héberge : partie en ligne complète contre le jeu Godot', { skip }, async (t) => {
+test('Godot en ligne (EOS) : un jeu héberge, un autre rejoint par le code et joue', { skip: skipEos, timeout: 300_000 }, async (t) => {
+  const host = startGodot(t, ['--autotest', '--online-host=private', '--wait-humans=2', '--name=Hote', '--moves=12', '--bot-delay=1', '--eos-cache=test-hote']);
+  const [, code] = await waitFor(host.log, /partie en ligne créée : ([A-Z0-9]{5})/, 90_000);
+  const guest = startGodot(t, ['--autotest', `--online-join=${code}`, '--name=Invite', '--moves=3', '--eos-cache=test-invite']);
+  await waitFor(guest.log, /partie en ligne \w+ trouvée/, 60_000);
+  await waitFor(guest.log, /coup 3 :/, 200_000);
+  await waitFor(guest.log, /fin \(0\)/, 30_000);
+  assert.match(host.log.text, /partie créée : /);
+});
+
+test('Godot héberge sur le réseau local : partie complète jouée par WebSocket', { skip }, async (t) => {
   const port = 3700 + Math.floor(Math.random() * 200);
   const proc = spawn(GODOT, ['--headless', '--path', project, '--', '--host-only', `--port=${port}`, '--bot-delay=1', '--grace-ms=200'], {
     stdio: ['ignore', 'pipe', 'pipe'],

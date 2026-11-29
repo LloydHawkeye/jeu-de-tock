@@ -103,6 +103,15 @@ function godotKeys() {
     const raw = m.slice(1).find((x) => x !== undefined);
     if (raw) keys.push(unescape(raw).replace(/%s|%d/g, (() => { let k = 0; return () => `{${k++}}`; })()));
   }
+  // Jeu en ligne : messages d'erreur (error = "…", _fail("…"), {"error": "…"}), traduits par le jeu à l'affichage.
+  const online = ['godot/scripts/online/online.gd', 'godot/scripts/online/eos_backend.gd']
+    .filter((f) => fs.existsSync(path.join(ROOT, f)))
+    .map(read)
+    .join('\n');
+  for (const m of online.matchAll(new RegExp(String.raw`(?:\berror\s*=|\b_fail\(|"error":)\s*${QUOTED}`, 'g'))) {
+    const raw = m.slice(1).find((x) => x !== undefined);
+    if (raw) keys.push(unescape(raw).replace(/%s|%d/g, (() => { let k = 0; return () => `{${k++}}`; })()));
+  }
   return keys;
 }
 

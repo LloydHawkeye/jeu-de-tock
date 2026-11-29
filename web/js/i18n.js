@@ -119,5 +119,5 @@ export function translatePage() {
     for (const [a, v] of Object.entries(original.get(el))) el.setAttribute(a, tr(v));
   }
   for (const el of document.querySelectorAll('[data-lang]')) el.hidden = el.dataset.lang !== lang;
-  document.title = t('Tock — petits chevaux canadiens');
+  document.title = t('Tock! — Les petits chevaux canadiens');
 }

@@ -1,13 +1,13 @@
 # Protocole client ⇄ serveur
 
-Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Le même protocole est parlé par le serveur Node (`server/`) et par le jeu Godot quand il héberge lui-même la partie (`godot/scripts/host/`). Chaque message est un objet JSON avec un champ `t` (type). Le serveur est l'unique arbitre : il calcule les coups légaux et les envoie au joueur dont c'est le tour. Le client renvoie seulement la **clé** du coup choisi.
+Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`), ou, pour une partie en ligne du jeu Godot, une connexion P2P par Epic Online Services (voir [Jeu en ligne](#jeu-en-ligne-epic-online-services) plus bas). Le même protocole est parlé par le serveur Node (`server/`) et par le jeu Godot quand il héberge lui-même la partie (`godot/scripts/host/`). Chaque message est un objet JSON avec un champ `t` (type). Le serveur est l'unique arbitre : il calcule les coups légaux et les envoie au joueur dont c'est le tour. Le client renvoie seulement la **clé** du coup choisi.
 
 ## Client → serveur
 
 | `t` | Champs | Effet |
 |---|---|---|
 | `hello` | `clientId?`, `name?` | Premier message. `clientId` (8 à 64 caractères `[A-Za-z0-9_-]`) permet de retrouver sa place après une déconnexion. |
-| `create` | `name`, `options?` | Crée une partie privée ; le créateur en est l'hôte. |
+| `create` | `name`, `options?` | Crée une partie privée ; le créateur en est l'hôte. Refusé à un joueur venu en P2P (jeu en ligne) : il rejoint les parties de l'hôte, il n'en crée pas chez lui. |
 | `join` | `code`, `name` | Rejoint une partie par son code. |
 | `leave` | — | Quitte la partie (en cours de jeu, un bot prend la place). |
 | `rename` | `name` | Change de nom. |
@@ -27,7 +27,7 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`). Le même proto
 | `t` | Contenu |
 |---|---|
 | `welcome` | `clientId` (à conserver), `name`, `roomCode` (ou `null`). |
-| `server_info` | `publicUrl` (adresse du tunnel cloudflared, ou `null`), `lanUrls` (adresses du réseau local, ex. `http://192.168.1.12:3000`), `host` (`'node'` ou `'godot'`). Envoyé après `welcome`, puis à chaque ouverture ou fermeture du tunnel : sert à afficher les liens d'invitation. |
+| `server_info` | `publicUrl` (adresse publique du serveur Node, tunnel cloudflared de `npm run online`, ou `null` ; toujours `null` pour le jeu Godot), `lanUrls` (adresses du réseau local, ex. `http://192.168.1.12:3000` ; vide quand le jeu Godot héberge une partie en ligne seulement), `host` (`'node'` ou `'godot'`). Envoyé après `welcome`, puis à chaque ouverture ou fermeture du tunnel : sert à afficher les liens d'invitation. |
 | `state` | `room`, `game` (ou `null` dans le salon) et `me` (ou `null` pour un spectateur). Envoyé à chaque changement. |
 | `chat` | `message: {from, seat, text, ts, system?}` |
 | `chat_history` | `messages: [...]` |
@@ -104,3 +104,13 @@ Les cartes sont notées `rang + couleur` : rangs `A 2 … 10 J Q K`, couleurs `S
 
 **Langues.** Chaque ligne du journal porte, en plus de son texte français (`text`), un message traduisible `m` : un modèle français (`tpl`, avec `{0}`, `{1}`… et `{pN}` pour le nom du joueur N) et ses valeurs (`args` : texte gardé tel quel, ou message à traduire lui aussi). Le client l'affiche dans la langue du joueur avec le dictionnaire `web/i18n/en.json`. Les erreurs (`message`) et les messages de la table (discussion, `system: true`) restent en français : le client les reconnaît grâce aux modèles du dictionnaire (« {0} a rejoint la table. »).
 - `GET /health` : renvoie `ok`.
+
+## Jeu en ligne (Epic Online Services)
+
+Le jeu Godot joue en ligne sans serveur à héberger : l'hôte garde son petit serveur (`godot/scripts/host/`, à l'écoute de cet ordinateur seulement, pour sa propre interface) et les autres joueurs s'y connectent en **P2P** par Epic Online Services (`godot/scripts/online/online.gd`, extension EOSG). Les messages sont exactement ceux des tableaux ci-dessus.
+
+- **Connexion** : anonyme, par un identifiant d'appareil (Connect, *Device ID*), sans compte Epic.
+- **Annonce d'une partie** : un salon EOS (bucket `tock:1`, permission *PublicAdvertised*) dont l'hôte est le seul membre ; les joueurs ne s'y inscrivent pas, il sert d'annonce. Attributs : `VER` (version du jeu en ligne, 1), `CODE` (code de la partie), `PUB` (1 : dans la liste publique ; 0 : privée, trouvée par son code seulement), `HOST` (nom de l'hôte), `PLAYERS` (joueurs humains assis), `STATUS` (`lobby`, `playing` ou `finished`), `LANG` (`fr`, `en`), `EATER` (`7` ou `K`), `JOKERS` (1 ou 0). Des nombres plutôt que des booléens : EOS les rend en nombres. L'hôte tient l'annonce à jour (toutes les 2,5 s au plus) et la supprime quand la partie disparaît ou qu'il quitte le jeu.
+- **Recherche** : liste publique `PUB = 1` et `VER = 1` ; partie privée `CODE = …`. Une annonce neuve met 7 à 8 s à apparaître dans les recherches (une mise à jour, quelques dixièmes de seconde) : le jeu réessaie la recherche par code pendant 12 s.
+- **Connexion à l'hôte** : prise P2P `tock`, vers l'identifiant Epic (*Product User ID*) du propriétaire de l'annonce, toujours par les relais d'Epic (*ForceRelays* : aucun joueur ne voit l'adresse IP des autres). Côté joueur, l'adresse `eos://<identifiant>` remplace `ws://…/ws` (`godot/scripts/net.gd`).
+- **Messages** : le JSON en UTF-8, découpé en paquets fiables et ordonnés (un paquet EOS fait au plus 1170 octets, dont 6 pris par l'extension). Chaque paquet : 1 octet (1 : dernier morceau du message ; 0 : la suite arrive), puis au plus 1100 octets du message. Le destinataire recolle les morceaux.

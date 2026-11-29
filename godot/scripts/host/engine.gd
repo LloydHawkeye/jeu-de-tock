@@ -164,6 +164,8 @@ static func rank_word(rank: String) -> Dictionary:
 			return msg("une Dame")
 		"K":
 			return msg("un Roi")
+		"8":
+			return msg("un 8") # « an 8 » en anglais
 	return msg("un {0}", [rank])
 
 

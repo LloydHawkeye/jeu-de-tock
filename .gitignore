@@ -3,3 +3,11 @@ godot/.godot/
 godot/tests/traces.json
 *.log
 build/
+# SDK Epic Online Services (à télécharger soi-même depuis le portail Epic, trop gros pour git)
+EOS-SDK-*.zip
+# Extension EOSG (Epic Online Services pour Godot) : installée par tools/installer-eos.ps1, pas versionnée
+godot/addons/epic-online-services-godot/
+epic-online-services-godot-*.zip
+# Identifiants Epic Online Services du jeu : à ne jamais publier (voir godot/scripts/online/eos_credentials.example.gd)
+godot/scripts/online/eos_credentials.gd
+godot/scripts/online/eos_credentials.gd.uid

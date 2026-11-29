@@ -124,6 +124,9 @@ func handle(conn, msg: Dictionary) -> String:
 	var room = _room_of(c)
 	match t:
 		"create":
+			# Joueur venu par Internet (online.gd) : il rejoint les parties de l'hôte, il n'en crée pas chez lui.
+			if conn.get("guest") == true:
+				return "Pour créer ta propre partie, retourne à l'accueil et choisis « Créer une partie »."
 			create_room(c, msg)
 			return ""
 		"join":

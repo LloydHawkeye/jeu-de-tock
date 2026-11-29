@@ -1,0 +1,50 @@
+Tock! — Les petits chevaux canadiens (Card-Driven Ludo)                    English below
+======================================================
+
+Lancer le jeu : double-clic sur Tock.exe. Garde les fichiers .dll à côté de Tock.exe :
+ils servent au jeu en ligne.
+Le jeu n'est pas signé : Windows peut afficher « Windows a protégé votre ordinateur ».
+Clique alors sur « Informations complémentaires », puis sur « Exécuter quand même ».
+
+Jouer en ligne
+--------------
+Écris ton nom, puis, sous « Jouer en ligne » :
+- Créer une partie : publique (dans la liste des parties) ou privée (décoche « Publique ») ;
+  le salon affiche le code à donner à tes amis. Garde le jeu ouvert pendant la partie.
+- Rejoindre : tape le code reçu, ou clique sur « Rejoindre » dans la liste des parties publiques.
+Sans compte ni inscription : le jeu en ligne passe par Epic Online Services.
+Les places vides sont prises par des bots.
+
+Réseau local (même Wi-Fi, sans Internet)
+----------------------------------------
+Déplie « Réseau local (même Wi-Fi) et serveur » sur l'accueil, puis « Héberger sur le réseau local ».
+Tes amis jouent avec le jeu, ou dans un simple navigateur (le salon donne le lien).
+Autorise le jeu si le pare-feu Windows le demande.
+
+Plein écran : touche F11. Règles, options et crédits : boutons de l'accueil.
+
+
+Tock! — Card-Driven Ludo
+========================
+
+Start the game: double-click Tock.exe. Keep the .dll files next to Tock.exe: they are needed
+for online play.
+The game isn't signed: Windows may show "Windows protected your PC".
+Click "More info", then "Run anyway".
+
+Play online
+-----------
+Type your name, then, under "Play online":
+- Create a game: public (in the games list) or private (untick "Public"); the lobby shows the
+  code to give your friends. Keep the game open during the game.
+- Join: type the code you received, or click "Join" in the public games list.
+No account, no sign-up: online play goes through Epic Online Services.
+Empty seats are taken by bots.
+
+Local network (same Wi-Fi, no Internet)
+---------------------------------------
+Open "Local network (same Wi-Fi) and server" on the home screen, then "Host on the local network".
+Your friends play with the game, or in a plain web browser (the lobby gives the link).
+Allow the game if Windows Firewall asks.
+
+Fullscreen: F11 key. Rules, options and credits: buttons on the home screen.
