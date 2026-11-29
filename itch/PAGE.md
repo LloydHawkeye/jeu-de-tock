@@ -56,7 +56,7 @@ Two teams of two, partners facing each other: be the first team to bring all 8 p
 • Turn reminder, chat, reconnection (a bot plays for you while you're away).
 
 Windows. Free, no ads, no in-app purchases.
-Made by Nicolas with Godot Engine. Online play by Epic Online Services. Card art made with the help of Google's Gemini AI; programmed with the help of Claude (Anthropic). Credits and licenses: "Credits" button on the home screen.
+Made by LloydHawkeye with Godot Engine. Online play by Epic Online Services. Card art made with the help of Google's Gemini AI; programmed with the assistance of Anthropic's Claude AI. Credits and licenses: "Credits" button on the home screen.
 Privacy policy and license agreement: see below.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -85,7 +85,7 @@ Deux équipes de deux, partenaires face à face : la première équipe qui rentr
 • Rappel quand c'est ton tour, discussion, reconnexion (un bot joue pour toi pendant ton absence).
 
 Windows. Gratuit, sans publicité ni achat dans le jeu.
-Conçu par Nicolas avec Godot Engine. Jeu en ligne par Epic Online Services. Illustrations des cartes faites avec l'aide de l'IA Gemini de Google ; programmé avec l'aide de Claude (Anthropic). Crédits et licences : bouton « Crédits » de l'accueil.
+Conçu par LloydHawkeye avec Godot Engine. Jeu en ligne par Epic Online Services. Illustrations des cartes faites avec l'aide de l'IA Gemini de Google ; programmé avec l'assistance de l'IA Claude d'Anthropic. Crédits et licences : bouton « Crédits » de l'accueil.
 Politique de confidentialité et contrat de licence : voir ci-dessous.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━

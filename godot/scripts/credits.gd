@@ -3,7 +3,7 @@
 ## FreeType, ENet, mbed TLS…) et l'extension EOSG (MIT) ; Epic Online Services : la mention de ses marques.
 extends RefCounted
 
-const AUTHOR := "Nicolas"
+const AUTHOR := "LloydHawkeye"
 
 const EOSG_LICENSE := """MIT License
 
@@ -39,7 +39,7 @@ static func sections(l: String) -> Array:
 			["Tock! — Card-Driven Ludo", "Version %s. A traditional board game from Quebec, from the Ludo family, played with cards." % version],
 			["Game design", AUTHOR],
 			["Card art", AUTHOR + ", with Google's Gemini AI"],
-			["Programming", AUTHOR + ", with Claude, Anthropic's AI assistant"],
+			["Programming", AUTHOR + ", with the assistance of Anthropic's Claude AI"],
 			["Game engine", "Made with [b]Godot Engine[/b] (godotengine.org), under the MIT license:\n[font_size=13]%s[/font_size]" % godot],
 			["Online play", "[b]Epic Online Services[/b]: anonymous sign-in (no account), game listings and peer-to-peer connections through Epic's relays.\nEpic, Epic Games, Epic Online Services and their logos are trademarks or registered trademarks of Epic Games, Inc. in the United States of America and elsewhere. This game is not developed, endorsed or sponsored by Epic Games.\n\n[b]EOSG[/b] plugin (Epic Online Services for Godot) by Delano Lourenco, under the MIT license:\n[font_size=13]%s[/font_size]" % eosg],
 			["Godot components", "Portions of this software are copyright © %s The FreeType Project (www.freetype.org). All rights reserved.\nENet: MIT license. mbed TLS: Apache 2.0 license. The full list is below." % ft],
@@ -48,7 +48,7 @@ static func sections(l: String) -> Array:
 		["Tock! — Les petits chevaux canadiens", "Version %s. Jeu de société traditionnel du Québec, de la famille des petits chevaux, qui se joue avec des cartes." % version],
 		["Conception du jeu", AUTHOR],
 		["Illustrations des cartes", AUTHOR + ", avec l'IA Gemini de Google"],
-		["Programmation", AUTHOR + ", avec Claude, l'assistant IA d'Anthropic"],
+		["Programmation", AUTHOR + ", avec l'assistance de l'IA Claude d'Anthropic"],
 		["Moteur de jeu", "Fait avec [b]Godot Engine[/b] (godotengine.org), sous licence MIT (texte original, en anglais) :\n[font_size=13]%s[/font_size]" % godot],
 		["Jeu en ligne", "[b]Epic Online Services[/b] : connexion anonyme (sans compte), liste des parties et connexions entre joueurs (P2P) par les relais d'Epic.\nEpic, Epic Games, Epic Online Services et leurs logos sont des marques commerciales ou déposées d'Epic Games, Inc. aux États-Unis et ailleurs. Ce jeu n'est ni développé, ni approuvé, ni parrainé par Epic Games.\n\nExtension [b]EOSG[/b] (Epic Online Services pour Godot) de Delano Lourenco, sous licence MIT :\n[font_size=13]%s[/font_size]" % eosg],
 		["Composants de Godot", "Portions of this software are copyright © %s The FreeType Project (www.freetype.org). All rights reserved.\nENet : licence MIT. mbed TLS : licence Apache 2.0. La liste complète est ci-dessous." % ft],

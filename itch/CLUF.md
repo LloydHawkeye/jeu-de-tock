@@ -9,7 +9,7 @@
 En installant ou en utilisant Tock! — Les petits chevaux canadiens (« le jeu »), tu acceptes ce contrat. Sinon,
 n'utilise pas le jeu.
 
-1. **Parties au contrat.** Ce contrat est conclu entre toi et Nicolas, le développeur du jeu (« je »). Il n'est
+1. **Parties au contrat.** Ce contrat est conclu entre toi et LloydHawkeye, le développeur du jeu (« je »). Il n'est
    pas conclu avec Epic Games, Inc. (« Epic »).
 
 2. **Licence.** Je t'accorde gratuitement le droit personnel, non exclusif et non transférable d'installer le jeu
@@ -60,7 +60,7 @@ aux États-Unis et ailleurs.
 By installing or using Tock! — Card-Driven Ludo ("the game"), you accept this agreement. If you don't, don't use
 the game.
 
-1. **Parties.** This agreement is between you and Nicolas, the game's developer ("I"). It is not with Epic Games,
+1. **Parties.** This agreement is between you and LloydHawkeye, the game's developer ("I"). It is not with Epic Games,
    Inc. ("Epic").
 
 2. **License.** I grant you, free of charge, a personal, non-exclusive and non-transferable right to install and

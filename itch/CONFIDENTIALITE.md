@@ -4,7 +4,7 @@
 
 > Modèle préparé pour le jeu, à relire et compléter (les passages entre crochets). Ce n'est pas un avis juridique.
 
-Tock! — Les petits chevaux canadiens (« le jeu ») est un jeu gratuit créé par Nicolas (« je »). Cette page explique
+Tock! — Les petits chevaux canadiens (« le jeu ») est un jeu gratuit créé par LloydHawkeye (« je »). Cette page explique
 quelles données le jeu utilise, pourquoi, et qui les reçoit.
 
 ## En bref
@@ -76,7 +76,7 @@ Cette politique peut changer avec le jeu ; la date en haut de la page indique la
 
 *Last updated: November 29, 2026*
 
-Tock! — Card-Driven Ludo ("the game") is a free game made by Nicolas ("I"). This page explains what data the game
+Tock! — Card-Driven Ludo ("the game") is a free game made by LloydHawkeye ("I"). This page explains what data the game
 uses, why, and who receives it.
 
 ## In short
