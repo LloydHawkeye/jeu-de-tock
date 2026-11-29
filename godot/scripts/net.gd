@@ -139,18 +139,17 @@ func _process(delta: float) -> void:
 		return # Online lit les paquets et prévient par ses signaux
 	socket.poll()
 	var st := socket.get_ready_state()
-	if st != _state:
-		var prev := _state
-		_state = st
-		if st == WebSocketPeer.STATE_OPEN:
-			_retry_delay = 0.5
-			connected.emit()
-		elif st == WebSocketPeer.STATE_CLOSED:
-			if prev == WebSocketPeer.STATE_OPEN:
-				disconnected.emit()
-			_schedule_retry()
-	if st == WebSocketPeer.STATE_OPEN:
-		while socket.get_available_packet_count() > 0:
-			var data = JSON.parse_string(socket.get_packet().get_string_from_utf8())
-			if data is Dictionary:
-				message_received.emit(data)
+	var prev := _state
+	_state = st
+	if st != prev and st == WebSocketPeer.STATE_OPEN:
+		_retry_delay = 0.5
+		connected.emit()
+	# Messages reçus, y compris ceux arrivés juste avant une fermeture (le serveur envoie souvent une erreur, puis ferme).
+	while socket.get_available_packet_count() > 0:
+		var data = JSON.parse_string(socket.get_packet().get_string_from_utf8())
+		if data is Dictionary:
+			message_received.emit(data)
+	if st != prev and st == WebSocketPeer.STATE_CLOSED:
+		if prev == WebSocketPeer.STATE_OPEN or prev == WebSocketPeer.STATE_CLOSING:
+			disconnected.emit()
+		_schedule_retry()

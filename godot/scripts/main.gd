@@ -6,7 +6,8 @@
 ## Arguments utiles (après « -- ») :
 ##   --server=ws://hote:3000/ws   serveur à utiliser
 ##   --name=Ginette               nom du joueur
-##   --fresh-id                   nouvel identifiant (pour lancer plusieurs fenêtres sur un même PC)
+##   --fresh-id                   nouvel identifiant de joueur (chaque fenêtre ouverte en même temps sur un PC prend
+##                                déjà le sien : voir _other_instance_running) ; --client-id=… : identifiant imposé (test)
 ##   --autotest [--host] [--join=CODE] [--moves=40] [--screenshot=chemin.png] [--tour=dossier]
 ##              [--table=eater=K,swapOwn=true] [--nudge-ms=3000]
 ##              [--online-host[=private]] [--online-join=CODE] [--wait-humans=2]
@@ -70,6 +71,12 @@ var card_textures := {}
 var card_files := {} # clé de carte → image du client web intégré, décodée à sa première utilisation (_tex)
 var cards_base := "" # serveur dont les images de cartes ont déjà été demandées
 var fresh_id := false
+## Identifiant de joueur gardé dans tock.cfg (pour reprendre sa place après avoir relancé le jeu). Chaque jeu ouvert en
+## même temps sur ce PC prend le sien (voir _other_instance_running) : avec le même, deux fenêtres dans une même partie
+## se chassaient l'une l'autre sans fin (« Cette session a été ouverte ailleurs »).
+var persist_client_id := ""
+var instance_file := "" # user://instance-<pid>.txt, mis à jour toutes les 2 s tant que ce jeu est ouvert
+var instance_touch_at := 0
 var hover_card := ""
 var pending := {} # message à envoyer dès que la connexion au serveur choisi est ouverte
 var pending_since := 0
@@ -114,6 +121,7 @@ var autotest_join := ""
 var autotest_invite := ""
 var autotest_online_host := "" # « public » ou « private » : héberge une partie en ligne
 var autotest_online_join := "" # code d'une partie en ligne à rejoindre
+var autotest_client_id := "" # --client-id= : identifiant de joueur imposé (test)
 var autotest_wait_humans := 1 # l'hôte lance la partie quand ce nombre de joueurs est assis
 var autotest_restart_after := 0 # quitter puis relancer une partie après N coups (même hébergement)
 var restarted := false
@@ -203,6 +211,11 @@ func _ready() -> void:
 		return # serveur sans interface : tout est géré par l'autoload Host
 	_load_config()
 	_parse_args()
+	if not autotest and not fresh_id:
+		_touch_instance_file()
+		if _other_instance_running():
+			client_id = _random_id() # un autre jeu est déjà ouvert sur ce PC : il garde l'identifiant de tock.cfg
+			print("Un autre jeu Tock est déjà ouvert sur ce PC : celui-ci prend son propre identifiant de joueur.")
 	# Langue avant de construire l'interface : le dictionnaire vient du client web (res://web ou ../web).
 	if lang == "":
 		lang = L.default_lang()
@@ -354,6 +367,8 @@ func _process(_delta: float) -> void:
 	if screen == "home" and not autotest and Online.is_ready() and not Online.listing and Time.get_ticks_msec() >= games_refresh_at:
 		games_refresh_at = Time.get_ticks_msec() + GAMES_REFRESH_MS
 		Online.list_public_async()
+	if instance_file != "" and Time.get_ticks_msec() >= instance_touch_at:
+		_touch_instance_file()
 	_check_nudge()
 
 
@@ -429,13 +444,49 @@ func _load_config() -> void:
 		card_size = clampi(int(cfg.get_value("tock", "card_size", 1)), 0, CARD_SIZES.size() - 1)
 	if client_id == "":
 		client_id = _random_id()
+	persist_client_id = client_id
+
+
+
+## Fichier « ce jeu est ouvert » (user://instance-<pid>.txt) : l'heure, réécrite toutes les 2 s.
+func _touch_instance_file() -> void:
+	instance_touch_at = Time.get_ticks_msec() + 2000
+	if instance_file == "":
+		instance_file = "user://instance-%d.txt" % OS.get_process_id()
+	var f := FileAccess.open(instance_file, FileAccess.WRITE)
+	if f != null:
+		f.store_string(str(Time.get_unix_time_from_system()))
+
+
+## Un autre jeu est-il déjà ouvert sur ce PC (même dossier de réglages) ? Son fichier a été réécrit il y a moins de 6 s.
+## Les fichiers laissés par un jeu fermé brutalement sont supprimés au bout d'une minute.
+func _other_instance_running() -> bool:
+	var dir := DirAccess.open("user://")
+	if dir == null:
+		return false
+	var now := Time.get_unix_time_from_system()
+	var other := false
+	for f in dir.get_files():
+		if not f.begins_with("instance-") or not f.ends_with(".txt") or "user://" + f == instance_file:
+			continue
+		var age := now - float(FileAccess.get_file_as_string("user://" + f).strip_edges())
+		if age < 6.0:
+			other = true
+		elif age > 60.0:
+			dir.remove(f)
+	return other
+
+
+func _exit_tree() -> void:
+	if instance_file != "" and FileAccess.file_exists(instance_file):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(instance_file))
 
 
 func _save_config() -> void:
 	if autotest or fresh_id:
 		return
 	var cfg := ConfigFile.new()
-	cfg.set_value("tock", "client_id", client_id)
+	cfg.set_value("tock", "client_id", persist_client_id)
 	cfg.set_value("tock", "name", player_name)
 	cfg.set_value("tock", "server", server_url)
 	cfg.set_value("tock", "local_open", local_open)
@@ -474,6 +525,8 @@ func _parse_args() -> void:
 					autotest_table[p[0]] = (p[1] == "true") if p[1] == "true" or p[1] == "false" else p[1]
 		elif a == "--fresh-id":
 			fresh_id = true
+		elif a.begins_with("--client-id="):
+			autotest_client_id = a.substr(12) # test : deux jeux avec le même identifiant de joueur
 		elif a.begins_with("--server="):
 			server_url = a.substr(9)
 		elif a.begins_with("--name="):
@@ -496,6 +549,8 @@ func _parse_args() -> void:
 			autotest_wait_humans = clampi(int(a.substr(14)), 1, 4)
 	if autotest or fresh_id:
 		client_id = _random_id()
+	if autotest and autotest_client_id != "":
+		client_id = autotest_client_id
 	if autotest and player_name == "":
 		player_name = "Godot"
 
@@ -1574,7 +1629,10 @@ func _on_disconnected() -> void:
 func _on_message(msg: Dictionary) -> void:
 	match str(msg.get("t", "")):
 		"welcome":
+			var was := client_id
 			client_id = str(msg.get("clientId", client_id))
+			if persist_client_id == was:
+				persist_client_id = client_id # le serveur a pu donner un nouvel identifiant
 			_save_config()
 			if online_info != "":
 				online_info = "" # « Connexion à la partie… » : c'est fait
@@ -1613,6 +1671,17 @@ func _on_message(msg: Dictionary) -> void:
 			_toast(L.tm(msg.get("m")) if msg.get("m") is Dictionary else L.tm(t), true)
 			if autotest:
 				print("[autotest] erreur serveur : ", t)
+			if t == "Cette session a été ouverte ailleurs.":
+				# Une autre fenêtre ou un autre appareil a repris cette place : on ne se reconnecte pas, sinon les deux se
+				# chasseraient l'un l'autre sans fin. Retour à l'accueil.
+				Net.disconnect_from_server()
+				connected = false
+				room = {}
+				game = {}
+				me = {}
+				chat_msgs = []
+				_forget_sent()
+				_render()
 		"left":
 			room = {}
 			game = {}

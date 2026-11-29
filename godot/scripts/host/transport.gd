@@ -46,6 +46,11 @@ class Conn:
 	var out := PackedByteArray()
 	var ws := false
 	var closing := false # fermer dès que tout est envoyé
+	var close_frame_at := 0 # WebSocket : heure d'envoi prévue de la trame de fermeture (0 : pas prévue)
+	var close_code := 1000
+	var close_reason := ""
+	var close_sent_at := 0 # WebSocket : trame de fermeture envoyée…
+	var close_acked := false # … et celle du client reçue (on peut alors couper la connexion)
 	var dead := false
 	var client = null # joueur associé (rooms.gd)
 	var opened_at := 0
@@ -61,14 +66,29 @@ class Conn:
 		if is_open():
 			frame(1, text.to_utf8_buffer())
 
+	## Ferme la connexion. WebSocket : la trame de fermeture part 0,3 s plus tard (_poll_conn). Arrivée avec le dernier
+	## message, le client Godot fermerait dans la même image et jetterait ce message sans l'avoir lu.
 	func close(code := 1000, reason := "") -> void:
 		if dead or closing:
 			return
-		if ws:
-			var p := PackedByteArray([(code >> 8) & 0xFF, code & 0xFF])
-			p.append_array(reason.to_utf8_buffer())
-			frame(8, p)
 		closing = true
+		if ws:
+			close_code = code
+			close_reason = reason
+			close_frame_at = Time.get_ticks_msec() + 300
+
+	## Ferme tout de suite (réponse à la fermeture du client, arrêt du serveur).
+	func close_now(code := 1000, reason := "") -> void:
+		close(code, reason)
+		if ws and close_sent_at == 0 and not dead:
+			send_close_frame()
+
+	func send_close_frame() -> void:
+		var p := PackedByteArray([(close_code >> 8) & 0xFF, close_code & 0xFF])
+		p.append_array(close_reason.to_utf8_buffer())
+		frame(8, p)
+		close_sent_at = Time.get_ticks_msec()
+		close_frame_at = 0
 
 	func frame(op: int, payload: PackedByteArray) -> void:
 		var n := payload.size()
@@ -110,7 +130,7 @@ func is_listening() -> bool:
 func stop() -> void:
 	for c in conns:
 		if not c.dead:
-			c.close(1001, "arret du serveur")
+			c.close_now(1001, "arret du serveur")
 			_flush(c)
 		_drop(c)
 	conns.clear()
@@ -164,11 +184,10 @@ func _poll_conn(c: Conn, t: int) -> void:
 			return
 		c.inbuf.append_array(res[1])
 		c.last_rx = t
-	if not c.closing:
-		if c.ws:
-			_read_frames(c)
-		else:
-			_read_http(c)
+	if c.ws:
+		_read_frames(c) # en fermeture aussi : on attend la trame de fermeture du client
+	elif not c.closing:
+		_read_http(c)
 	if c.ws and not c.closing:
 		if t - c.last_rx > DEAD_AFTER_MS:
 			c.dead = true
@@ -179,11 +198,16 @@ func _poll_conn(c: Conn, t: int) -> void:
 	elif not c.ws and not c.closing and t - c.opened_at > HTTP_TIMEOUT_MS:
 		c.dead = true
 		return
+	if c.ws and c.close_frame_at > 0 and t >= c.close_frame_at:
+		c.send_close_frame()
 	_flush(c)
 	if c.ws and c.out.size() > MAX_WS_OUT:
 		c.dead = true # client qui ne lit plus rien
 		return
-	if c.closing and c.out.is_empty():
+	# WebSocket : on ne coupe qu'après la réponse du client à la fermeture (ou 1,5 s), sinon il perdrait le dernier
+	# message (« Cette session a été ouverte ailleurs », par exemple) : Godot vide ses messages reçus si la connexion
+	# tombe avant qu'il les ait lus.
+	if c.closing and c.out.is_empty() and (not c.ws or c.close_acked or (c.close_sent_at > 0 and t - c.close_sent_at > 1500)):
 		c.dead = true
 
 
@@ -333,7 +357,7 @@ func card_files(sub := "assets/cards") -> Array:
 
 # ------------------------------------------------------------------ WebSocket
 func _read_frames(c: Conn) -> void:
-	while not c.closing and not c.dead:
+	while not c.dead and not c.close_acked:
 		var b := c.inbuf
 		var n := b.size()
 		if n < 2:
@@ -370,6 +394,8 @@ func _read_frames(c: Conn) -> void:
 			payload[k] = payload[k] ^ mask[k & 3]
 		c.inbuf = b.slice(pos + plen)
 		c.last_rx = Time.get_ticks_msec()
+		if c.closing and op != 8:
+			continue # en fermeture : seule compte la réponse du client à la fermeture
 		match op:
 			0:
 				if c.frag_op == 0:
@@ -391,7 +417,8 @@ func _read_frames(c: Conn) -> void:
 					c.frag_op = op
 					c.frag = payload
 			8:
-				c.close(1000, "")
+				c.close_now(1000, "") # réponse tout de suite (sans effet si c'est la réponse à notre fermeture)
+				c.close_acked = true
 				return
 			9:
 				c.frame(10, payload)
