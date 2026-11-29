@@ -9,7 +9,7 @@ Clique alors sur « Informations complémentaires », puis sur « Exécuter quan
 Jouer en ligne
 --------------
 Écris ton nom, puis, sous « Jouer en ligne » :
-- Créer une partie : publique (dans la liste des parties) ou privée (décoche « Publique ») ;
+- Créer une partie : publique (dans la liste des parties), ou privée en cochant « Partie privée » ;
   le salon affiche le code à donner à tes amis. Garde le jeu ouvert pendant la partie.
 - Rejoindre : tape le code reçu, ou clique sur « Rejoindre » dans la liste des parties publiques.
 Sans compte ni inscription : le jeu en ligne passe par Epic Online Services.
@@ -35,8 +35,8 @@ Click "More info", then "Run anyway".
 Play online
 -----------
 Type your name, then, under "Play online":
-- Create a game: public (in the games list) or private (untick "Public"); the lobby shows the
-  code to give your friends. Keep the game open during the game.
+- Create a game: public (in the games list), or private by ticking "Private game"; the lobby
+  shows the code to give your friends. Keep the game open during the game.
 - Join: type the code you received, or click "Join" in the public games list.
 No account, no sign-up: online play goes through Epic Online Services.
 Empty seats are taken by bots.

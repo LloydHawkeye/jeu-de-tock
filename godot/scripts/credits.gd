@@ -36,7 +36,7 @@ static func sections(l: String) -> Array:
 	var ft := _freetype_years()
 	if l == "en":
 		return [
-			["Tock! — Card-Driven Ludo", "Version %s. A traditional board game from Quebec, from the Ludo family, played with cards. House rule: “the 7 eats all”." % version],
+			["Tock! — Card-Driven Ludo", "Version %s. A traditional board game from Quebec, from the Ludo family, played with cards." % version],
 			["Game design", AUTHOR],
 			["Card art", AUTHOR + ", with Google's Gemini AI"],
 			["Programming", AUTHOR + ", with Claude, Anthropic's AI assistant"],
@@ -45,7 +45,7 @@ static func sections(l: String) -> Array:
 			["Godot components", "Portions of this software are copyright © %s The FreeType Project (www.freetype.org). All rights reserved.\nENet: MIT license. mbed TLS: Apache 2.0 license. The full list is below." % ft],
 		]
 	return [
-		["Tock! — Les petits chevaux canadiens", "Version %s. Jeu de société traditionnel du Québec, de la famille des petits chevaux, qui se joue avec des cartes. Règle de la table : « le 7 mange tout »." % version],
+		["Tock! — Les petits chevaux canadiens", "Version %s. Jeu de société traditionnel du Québec, de la famille des petits chevaux, qui se joue avec des cartes." % version],
 		["Conception du jeu", AUTHOR],
 		["Illustrations des cartes", AUTHOR + ", avec l'IA Gemini de Google"],
 		["Programmation", AUTHOR + ", avec Claude, l'assistant IA d'Anthropic"],

@@ -327,7 +327,7 @@ func _ad_info() -> Dictionary:
 		"PLAYERS": humans,
 		"STATUS": str(room.status),
 		"LANG": ad_lang,
-		"EATER": str(room.options.get("eater", "7")),
+		"EATER": str(room.options.get("eater", "K")),
 		"JOKERS": 1 if bool(room.options.get("jokers", false)) else 0,
 	}
 
@@ -436,7 +436,7 @@ func _to_games(found: Array, any_version := false) -> Array:
 			"players": int(a.get("PLAYERS", 0)),
 			"status": str(a.get("STATUS", "lobby")),
 			"lang": str(a.get("LANG", "")),
-			"eater": str(a.get("EATER", "7")),
+			"eater": str(a.get("EATER", "K")),
 			"jokers": int(a.get("JOKERS", 0)) == 1,
 			"public": int(a.get("PUB", 0)) == 1,
 			"version": int(a.get("VER", 0)),

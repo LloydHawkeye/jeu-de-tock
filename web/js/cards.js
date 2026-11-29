@@ -44,10 +44,10 @@ const KING_EATS_POWERS = {
 };
 /** Images propres à la règle classique (7H-classique.png, K-mangeur.png…). */
 const KING_EATS_IMAGES = { 7: 'CLASSIQUE', K: 'MANGEUR' };
-let eater = '7';
+let eater = 'K'; // le Roi (règle classique) par défaut
 /** Règles de la table qui changent les cartes : la carte qui mange tout (« 7 » ou « K »). */
 export function setCardRules(options) {
-  eater = options?.eater === 'K' ? 'K' : '7';
+  eater = options?.eater === '7' ? '7' : 'K';
 }
 /** Carte qui mange tout sur son passage avec les règles de la table : « 7 » ou « K ». */
 export const eaterRank = () => eater;

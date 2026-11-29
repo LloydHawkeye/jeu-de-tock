@@ -575,12 +575,12 @@ function renderLobby() {
   if (changed($('#lobby-seats'), seatsHtml)) $('#lobby-seats').innerHTML = seatsHtml;
 
   const o = room.options;
-  const king = o.eater === 'K';
+  const king = o.eater !== '7';
   const optionsHtml = host
     ? `<div class="opt-group"><b>${t('Qui mange tous les pions sur son passage ?')}</b>
          <div class="choices">
-           <label title="${esc(t('Variante de la table : le 7 mange tous les pions qu\'il dépasse, et se divise entre tes pions. Le Roi ne mange qu\'à son arrivée.'))}"><input type="radio" name="opt-eater" value="7" ${!king ? 'checked' : ''}> ${t('le 7 (variante de la table)')}</label>
            <label title="${esc(t('Règle classique : le Roi mange tous les pions qu\'il dépasse. Le 7 se divise toujours entre tes pions, mais ne mange qu\'à l\'arrivée de chaque pion.'))}"><input type="radio" name="opt-eater" value="K" ${king ? 'checked' : ''}> ${t('le Roi (règle classique)')}</label>
+           <label title="${esc(t('Variante de la table : le 7 mange tous les pions qu\'il dépasse, et se divise entre tes pions. Le Roi ne mange qu\'à son arrivée.'))}"><input type="radio" name="opt-eater" value="7" ${!king ? 'checked' : ''}> ${t('le 7 (variante de la table)')}</label>
          </div></div>
        <label class="opt"><input type="checkbox" id="opt-seven" ${o.sevenEatsTeam ? 'checked' : ''}>
          <span><b>${king ? t('Le Roi mange aussi les pions de ton équipe') : t('Le 7 mange aussi les pions de ton équipe')}</b><small>${king ? t('Décoché : le Roi ne mange que les adversaires qu\'il croise.') : t('Décoché : le 7 ne mange que les adversaires qu\'il croise.')}</small></span></label>
@@ -643,7 +643,7 @@ $('#lobby-options').addEventListener('change', () => {
   send({
     t: 'options',
     options: {
-      eater: eater ? eater.value : '7',
+      eater: eater ? eater.value : 'K',
       swapOwn: swapOwn ? swapOwn.checked : false,
       sevenEatsTeam: seven ? seven.checked : true,
       blockedHand: blocked ? blocked.value : 'all',
@@ -1046,6 +1046,7 @@ $('#btn-sound').addEventListener('click', () => {
 /** Tableau des cartes des règles : un aperçu de chaque carte (image de la langue choisie, ou dessin du jeu). */
 function renderRulesCards() {
   for (const tr of $$('.rules-cards tr[data-card]')) {
+    tr.classList.toggle('hl', rankOf(tr.dataset.card) === eaterRank()); // la carte qui mange tout
     tr.querySelector('td.rc-card')?.remove();
     const td = document.createElement('td');
     td.className = 'rc-card';

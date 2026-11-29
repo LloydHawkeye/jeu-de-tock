@@ -53,8 +53,9 @@ const KING_EATS_POWERS := {
 	"K": {"big": "+13", "ribbon": "MANGE TOUT", "text": "Sortir un pion", "small": "ou avancer de 13", "note": "mange tous les pions sur son passage"},
 }
 
-## Carte qui mange tout sur son passage avec les règles de la table en cours : "7" (variante) ou "K" (Roi).
-static var eater := "7"
+## Carte qui mange tout sur son passage avec les règles de la table en cours : "K" (le Roi, règle classique, par
+## défaut) ou "7" (variante de la table).
+static var eater := "K"
 
 
 ## Pouvoir écrit sur une carte (selon la carte qui mange tout).
@@ -68,7 +69,7 @@ static func card_power(r: String) -> Dictionary:
 ## sections [titre, texte BBCode] avant et après le tableau des cartes, et cartes [carte montrée, nom, pouvoir].
 const RULES := {
 	"fr": {
-		"title": "Règles du Tock — variante « le 7 mange tout »",
+		"title": "Règles du Tock",
 		"before": [
 			["But", "Être la première équipe à rentrer ses [b]8 pions[/b] (les siens et ceux du partenaire) dans ses maisons. Les partenaires sont face à face : [b]Rouge & Jaune[/b] contre [b]Bleu & Vert[/b]."],
 			["Donnes", "5 cartes, puis 4, puis 4 : le paquet de 52 est alors épuisé, et rebattu. Le même donneur distribue tout le paquet ; quand on le rebat, le joueur à sa gauche devient donneur. Le joueur à gauche du donneur commence chaque donne. Au début de chaque donne, chacun donne [b]une carte face cachée à son partenaire[/b].\n[i]Règle de table « toujours 5 » : 5 cartes à chaque donne, la dernière donne du paquet n'en a que 3.[/i]"],
@@ -77,10 +78,10 @@ const RULES := {
 		"cards_title": "Les cartes",
 		"cards": [
 			["AH", "As", "Sortir un pion de l'enclos [i]ou[/i] avancer de 1"],
-			["KS", "Roi", "Sortir un pion [i]ou[/i] avancer de 13. Il mange seulement à l'arrivée ; avec la règle classique, il mange tous les pions sur son passage."],
+			["KS", "Roi", "Sortir un pion [i]ou[/i] avancer de 13. Règle classique (par défaut) : il [b]mange tous les pions sur son passage[/b] ! Avec la variante « le 7 mange tout », il ne mange qu'à l'arrivée."],
 			["QH", "Dame", "Avancer de 12"],
 			["JD", "Valet", "Échanger un de ses pions avec un pion d'une autre couleur, sur la piste. Le pion visé ne doit pas être protégé ; le sien peut l'être. Règle de table : aussi deux de ses propres pions (rien ne bouge : ça revient à passer)."],
-			["7C", "7", "Avancer de 7, [b]divisible[/b] entre plusieurs pions différents (4 + 3, 3 + 2 + 1 + 1…), chaque pion n'en recevant qu'une part. Il doit être joué en entier et [b]mange tous les pions sur son passage[/b] ! Avec la règle classique, c'est le Roi qui mange : le 7 ne mange qu'à l'arrivée de chaque pion."],
+			["7C", "7", "Avancer de 7, [b]divisible[/b] entre plusieurs pions différents (4 + 3, 3 + 2 + 1 + 1…), chaque pion n'en recevant qu'une part. Il doit être joué en entier ; chaque pion ne mange qu'à son arrivée. Variante de la table « le 7 mange tout » : c'est le 7 qui [b]mange tous les pions sur son passage[/b], et le Roi seulement à l'arrivée."],
 			["4S", "4", "Reculer de 4"],
 			["9D", "2 3 5 6 8 9 10", "Avancer d'autant de cases"],
 			["JKR", "Joker", "Variante de table (2 jokers) : sortir un pion [i]ou[/i] avancer de 18, puis [b]piocher une carte[/b] et rejouer tout de suite [i]ou[/i] plus tard."],
@@ -88,14 +89,14 @@ const RULES := {
 		"after": [
 			["Jokers (option de la table)", "Le paquet a 54 cartes, mais les donnes n'en distribuent que 52 ; les 2 qui restent servent aux pioches des jokers. Après un joker, on pioche une carte du paquet en cours, puis on rejoue tout de suite, ou on garde ses cartes pour plus tard (bouton « Rejouer plus tard »). En fin de donne, un joueur qui a encore des cartes continue à jouer seul jusqu'à les avoir toutes jouées."],
 			["Manger", "Un pion qui termine son déplacement sur un autre pion le renvoie dans son enclos, même celui du partenaire. On ne peut pas s'arrêter sur son propre pion. On saute librement par-dessus les autres pions."],
-			["Qui mange tout sur son passage (règle de la table)", "Le [b]7[/b] (variante, par défaut), ou le [b]Roi[/b] comme dans la règle classique. Cette carte mange tous les pions qu'elle dépasse et celui de sa case d'arrivée, y compris ceux de son équipe (sauf si la table décide de les épargner)."],
+			["Qui mange tout sur son passage (règle de la table)", "Le [b]Roi[/b] (règle classique, par défaut), ou le [b]7[/b] (variante de la table). Cette carte mange tous les pions qu'elle dépasse et celui de sa case d'arrivée, y compris ceux de son équipe (sauf si la table décide de les épargner)."],
 			["Pion protégé 🛡", "Un pion qui vient de sortir, posé sur sa case départ, ne peut être ni mangé, ni dépassé, ni visé par un Valet tant qu'il n'a pas bougé. Il bloque tout le monde ! Son propriétaire peut, lui, le faire partir avec un Valet : il perd alors sa protection."],
 			["Maison", "On y entre depuis le [b]pieu[/b] (la flèche, 2 cases avant sa case départ), au compte exact ; sinon on continue et on refait un tour. Avec le compte exact, on peut aussi choisir de passer devant sa maison et de continuer sur la piste. Pas de saut dans la maison, et jamais à reculons.\n[i]Astuce : sortir un pion puis reculer de 4 le place à 2 cases de sa maison.[/i]"],
 			["Partenaire", "Quand tous vos pions sont rentrés, vous jouez ceux de votre partenaire, y compris le reste d'un 7."],
 		],
 	},
 	"en": {
-		"title": "Tock rules — house rule “the 7 eats all”",
+		"title": "Tock rules",
 		"before": [
 			["Goal", "Be the first team to bring all [b]8 pawns[/b] (yours and your partner's) into their homes. Partners sit face to face: [b]Red & Yellow[/b] against [b]Blue & Green[/b]."],
 			["Deals", "5 cards, then 4, then 4: the 52-card deck is then used up and reshuffled. The same dealer deals the whole deck; when it is reshuffled, the player on their left becomes the dealer. The player left of the dealer starts each deal. At the start of each deal, everyone gives [b]one face-down card to their partner[/b].\n[i]Table rule “always 5”: 5 cards each deal, the last deal of the deck has only 3.[/i]"],
@@ -104,10 +105,10 @@ const RULES := {
 		"cards_title": "The cards",
 		"cards": [
 			["AH", "Ace", "Bring a pawn out of the pen [i]or[/i] move 1"],
-			["KS", "King", "Bring a pawn out [i]or[/i] move 13. It captures only where it lands; with the classic rule, it captures every pawn it passes."],
+			["KS", "King", "Bring a pawn out [i]or[/i] move 13. Classic rule (default): it [b]captures every pawn it passes[/b]! With the house rule “the 7 eats all”, it only captures where it lands."],
 			["QH", "Queen", "Move 12"],
 			["JD", "Jack", "Swap one of your pawns with a pawn of another colour, on the track. The targeted pawn must not be protected; yours may be. Table rule: also two of your own pawns (nothing moves: it amounts to passing)."],
-			["7C", "7", "Move 7, [b]split[/b] between several different pawns (4 + 3, 3 + 2 + 1 + 1…), each pawn getting only one part. It must be played in full and [b]captures every pawn it passes[/b]! With the classic rule, the King is the one that captures: the 7 only captures where each pawn lands."],
+			["7C", "7", "Move 7, [b]split[/b] between several different pawns (4 + 3, 3 + 2 + 1 + 1…), each pawn getting only one part. It must be played in full; each pawn only captures where it lands. House rule “the 7 eats all”: the 7 is the one that [b]captures every pawn it passes[/b], and the King only where it lands."],
 			["4S", "4", "Move back 4"],
 			["9D", "2 3 5 6 8 9 10", "Move that many spaces"],
 			["JKR", "Joker", "Table option (2 jokers): bring a pawn out [i]or[/i] move 18, then [b]draw a card[/b] and play again right away [i]or[/i] later."],
@@ -115,7 +116,7 @@ const RULES := {
 		"after": [
 			["Jokers (table option)", "The deck has 54 cards, but the deals only hand out 52; the 2 left over are used for joker draws. After a joker, you draw a card from the current deck, then play again right away, or keep your cards for later (“Play later” button). At the end of a deal, a player who still has cards keeps playing alone until they have played them all."],
 			["Capturing", "A pawn that ends its move on another pawn sends it back to its pen, even your partner's. You cannot stop on your own pawn. You freely jump over the other pawns."],
-			["Who captures everything it passes (table rule)", "The [b]7[/b] (house rule, default), or the [b]King[/b] as in the classic rule. That card captures every pawn it passes and the one where it lands, including your team's (unless the table decides to spare them)."],
+			["Who captures everything it passes (table rule)", "The [b]King[/b] (classic rule, default), or the [b]7[/b] (house rule). That card captures every pawn it passes and the one where it lands, including your team's (unless the table decides to spare them)."],
 			["Protected pawn 🛡", "A pawn that has just come out, standing on its start square, cannot be captured, passed or targeted by a Jack until it has moved. It blocks everyone! Its owner may move it away with a Jack: it then loses its protection."],
 			["Home", "You enter it from the [b]stake[/b] (the arrow, 2 squares before your start square), with the exact count; otherwise you keep going and go round again. With the exact count, you may also choose to go past your home and keep going on the track. No jumping inside the home, and never backwards.\n[i]Tip: bringing a pawn out then moving back 4 puts it 2 squares from its home.[/i]"],
 			["Partner", "Once all your pawns are home, you play your partner's, including the rest of a 7."],

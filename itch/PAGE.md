@@ -29,7 +29,7 @@ couverture : 630 × 500 (ou plus grand, même rapport), par exemple un plan du p
 
 ## Short description or tagline
 
-> The Canadian race game played with cards: team up with your partner, race your pawns home, and let a 7 eat everyone in its way.
+> The Canadian race game played with cards: team up with your partner, race your pawns home, and capture everyone in your way.
 
 ## Description
 
@@ -47,7 +47,7 @@ Two teams of two, partners facing each other: be the first team to bring all 8 p
 
 ▶ THE RULES
 • Each card has its power: the Ace and the King bring a pawn out, the 4 goes backwards, the Jack swaps two pawns…
-• House rule: the 7 eats every pawn in its way, and can be split between your pawns. Prefer the classic rule where the King eats? It's an option, like jokers, 5-card deals and more.
+• Classic rule: the King eats every pawn in its way. Prefer the house rule where the 7 eats them all, split between your pawns? It's an option, like jokers, 5-card deals and more.
 • At each deal, you give one card to your partner: help each other!
 • Full rules inside the game, with every card explained.
 
@@ -76,7 +76,7 @@ Deux équipes de deux, partenaires face à face : la première équipe qui rentr
 
 ▶ LES RÈGLES
 • Chaque carte a son pouvoir : l'As et le Roi sortent un pion, le 4 recule, le Valet échange deux pions…
-• Règle de la table : le 7 mange tous les pions sur son passage, et se partage entre tes pions. Tu préfères la règle classique où c'est le Roi qui mange ? C'est une option, comme les jokers, les donnes de 5 cartes et d'autres.
+• Règle classique : le Roi mange tous les pions sur son passage. Tu préfères la variante où c'est le 7 qui mange tout, en se partageant entre tes pions ? C'est une option, comme les jokers, les donnes de 5 cartes et d'autres.
 • À chaque donne, on donne une carte à son partenaire : entraidez-vous !
 • Les règles complètes sont dans le jeu, avec chaque carte expliquée.
 

@@ -25,7 +25,7 @@ A.png  2.png  3.png  4.png  5.png  6.png  7.png  8.png  9.png  10.png  J.png  Q.
 - Variante avec jokers : `JK.png` (ou `JOKER.png`) pour les deux jokers, ou une image par joker : `JKR.png` (rouge) et `JKB.png` (noir).
 - **Facultatif** : une image pour une carte précise, en ajoutant la couleur : `S` = pique, `H` = cœur, `D` = carreau, `C` = trèfle. Exemple : `7H.png` (7 de cœur) est utilisé avant `7.png`.
 - Formats acceptés : **PNG**, JPG, WebP (ou SVG).
-- **Règle classique** (option de la table « le Roi mange tout ») : les images habituelles du 7 (« MANGEUR ») et du Roi disent l'inverse. Le jeu cherche alors `7H-classique.webp` (ou `7-classique.webp` pour les 4 couleurs) et `KH-mangeur.webp` (ou `K-mangeur.webp`). Sans ces images, il dessine lui-même ces deux cartes avec le bon texte.
+- **Règle classique** (par défaut : le Roi mange tout) : les images habituelles du 7 (« MANGEUR ») et du Roi sont celles de la variante « le 7 mange tout ». Avec la règle classique, le jeu cherche `7H-classique.webp` (ou `7-classique.webp` pour les 4 couleurs) et `KH-mangeur.webp` (ou `K-mangeur.webp`), dans `web/assets/cards/` et dans `en/`. Sans ces images, il dessine lui-même ces deux cartes avec le bon texte.
 
 ## Format conseillé
 
@@ -53,4 +53,4 @@ A.png  2.png  3.png  4.png  5.png  6.png  7.png  8.png  9.png  10.png  J.png  Q.
 | `K.png` | Roi | **Sortir un pion** ou avancer de 13 | +13 · SORTIR |
 | `JK.png` | Joker (option) | **Sortir un pion** ou avancer de 18, puis **piocher une carte et rejouer** (tout de suite ou plus tard) | +18 · PIOCHE + REJOUE |
 
-> Le **Roi ne mange pas** sur son passage dans cette variante : c'est le **7** qui mange tout. Mieux vaut que ce soit clair sur les deux cartes.
+> Ce tableau est celui de la variante « le 7 mange tout » : le **Roi ne mange pas** sur son passage, c'est le **7** qui mange tout. Pour la **règle classique** (par défaut), il faut aussi, par couleur (`S`, `H`, `D`, `C`) : `7S-classique.webp`… (le 7 sans « mange tout » : avancer de 7, divisible entre tes pions · +7) et `KS-mangeur.webp`… (le Roi qui mange tout : sortir un pion ou avancer de 13, mange tous les pions sur son passage · +13 · SORTIR · MANGE TOUT).

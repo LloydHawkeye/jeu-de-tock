@@ -1,6 +1,6 @@
-# Règles du Tock — variante « le 7 mange tout »
+# Règles du Tock
 
-Ces règles sont celles appliquées par le serveur (`server/src/engine.js`). Les règles du Tock varient d'une famille et d'un fabricant à l'autre. Les choix faits ici sont signalés par 🔧, et plusieurs sont réglables par l'hôte de la partie.
+Ces règles sont celles appliquées par le serveur (`server/src/engine.js`). Les règles du Tock varient d'une famille et d'un fabricant à l'autre. Les choix faits ici sont signalés par 🔧, et plusieurs sont réglables par l'hôte de la partie. Par défaut, c'est la **règle classique** : le **Roi** mange tous les pions sur son passage. 🔧 Variante de la table : c'est le **7** qui mange tout.
 
 ## Matériel et équipes
 
@@ -38,25 +38,26 @@ Ces règles sont celles appliquées par le serveur (`server/src/engine.js`). Les
 | **As** | Sortir un pion de l'enclos **ou** avancer de 1 |
 | **2, 3, 5, 6, 8, 9, 10** | Avancer d'autant de cases |
 | **4** | **Reculer** de 4 cases |
-| **7** | Avancer de 7, **divisible entre plusieurs pions différents** (4 + 3, 3 + 2 + 1 + 1…). Le 7 **mange tous les pions sur son passage** (🔧 sauf avec la règle classique, où c'est le Roi qui mange) |
+| **7** | Avancer de 7, **divisible entre plusieurs pions différents** (4 + 3, 3 + 2 + 1 + 1…). 🔧 Variante de la table : le 7 **mange tous les pions sur son passage** |
 | **Valet** | Échanger un de ses pions avec un pion d'une autre couleur (🔧 option : aussi deux de ses propres pions) |
 | **Dame** | Avancer de 12 |
-| **Roi** | Sortir un pion de l'enclos **ou** avancer de 13 |
+| **Roi** | Sortir un pion de l'enclos **ou** avancer de 13, en **mangeant tous les pions sur son passage** (règle classique ; 🔧 avec la variante du 7, il ne mange qu'à l'arrivée) |
 
-### Le 7 (la variante)
+### Le 7
 
 - Les 7 pas peuvent être répartis entre plusieurs pions **différents**, chacun utilisé une seule fois (les règles publiées parlent de « pions différents »). Les morceaux se jouent dans l'ordre choisi. Un même pion ne reçoit donc pas deux morceaux : sinon, en s'arrêtant sur chaque pion de son chemin, n'importe quel 7 mangerait tout ce qu'il croise.
 - Le 7 **doit être joué en entier**. S'il est impossible de faire les 7 pas, la carte n'est pas jouable.
-- Chaque pion qui avance avec le 7 **mange tous les pions des cases qu'il traverse et de sa case d'arrivée**, y compris ceux de son équipe. 🔧 Option de la table : le 7 ne mange que les adversaires qu'il croise, et son arrivée suit alors la règle normale.
+- Avec la règle classique (par défaut), chaque pion qui avance avec le 7 saute les autres pions et ne mange que sur sa case d'arrivée, comme avec les autres cartes.
+- 🔧 Variante de la table « le 7 mange tout » : chaque pion qui avance avec le 7 **mange tous les pions des cases qu'il traverse et de sa case d'arrivée**, y compris ceux de son équipe. 🔧 Option de la table : il ne mange que les adversaires qu'il croise, et son arrivée suit alors la règle normale.
 - Un pion protégé (voir plus bas) arrête le 7 : on ne peut pas le franchir.
 - Si le joueur rentre son dernier pion avec une partie du 7, **le reste se joue avec les pions de son partenaire**.
 - À l'écran, on joue le 7 étape par étape : on choisit un pion, puis sa case d'arrivée. Seules les étapes qui permettent de finir le 7 sont proposées, et le bouton « Annuler le 7 » remet tout comme avant tant que le 7 n'est pas terminé.
 
-### Le Roi (différence avec la règle officielle)
+### Le Roi
 
-Le Roi sort un pion ou avance de 13 comme un déplacement normal. Il saute les autres pions et **ne mange que sur sa case d'arrivée**.
+Règle classique (par défaut) : le **Roi** mange tous les pions qu'il dépasse et celui de sa case d'arrivée, y compris ceux de son équipe (🔧 sauf si la table décide de les épargner). Sortir un pion avec le Roi reste un mouvement normal.
 
-🔧 Option de la table « le Roi mange » (règle classique) : c'est le **Roi** qui mange tous les pions qu'il dépasse et celui de sa case d'arrivée, y compris ceux de son équipe (sauf si la table décide de les épargner) ; le **7** se divise toujours entre plusieurs pions différents, mais chacun saute les autres pions et ne mange que sur sa case d'arrivée, comme les autres cartes. Sortir un pion avec le Roi reste un mouvement normal.
+🔧 Variante de la table « le 7 mange tout » : le Roi sort un pion ou avance de 13 comme un déplacement normal. Il saute les autres pions et **ne mange que sur sa case d'arrivée**.
 
 ### Les jokers (option de la table) 🔧
 
@@ -95,4 +96,4 @@ La partie s'arrête dès qu'une équipe a ses 8 pions dans ses maisons, même au
 
 ### Sources et choix
 
-Les règles de base (cartes, échange entre partenaires, protection de la case départ, compte exact pour rentrer, partenaire qu'on peut manger) suivent les règles courantes du Tock / Toc. Les donnes font 5-4-4 cartes, comme dans les règles classiques ; l'option « toujours 5 » distribue 5 cartes à chaque donne. La géométrie (pieu en case 16, départ en case 18) suit les plateaux classiques. La règle du 7 qui mange tout, à la place du Roi, est la variante demandée ; la règle classique, où c'est le Roi qui « prend le ou les pions dépassés, y compris les siens », est une option de la table. Le 7 se divise entre « pions différents », comme dans les règles publiées. Aucune règle publiée trouvée n'interdit ni n'autorise en toutes lettres d'échanger deux de ses propres pions avec le Valet : c'est une option de la table (non par défaut).
+Les règles de base (cartes, échange entre partenaires, protection de la case départ, compte exact pour rentrer, partenaire qu'on peut manger) suivent les règles courantes du Tock / Toc. Les donnes font 5-4-4 cartes, comme dans les règles classiques ; l'option « toujours 5 » distribue 5 cartes à chaque donne. La géométrie (pieu en case 16, départ en case 18) suit les plateaux classiques. La règle classique, où c'est le Roi qui « prend le ou les pions dépassés, y compris les siens », est la règle par défaut ; le 7 qui mange tout, à la place du Roi, est une variante de la table. Le 7 se divise entre « pions différents », comme dans les règles publiées. Aucune règle publiée trouvée n'interdit ni n'autorise en toutes lettres d'échanger deux de ses propres pions avec le Valet : c'est une option de la table (non par défaut).

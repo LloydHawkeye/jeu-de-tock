@@ -88,8 +88,8 @@ static func normalize_options(o) -> Dictionary:
 		"sevenEatsTeam": not (eats is bool and eats == false),
 		"dealMode": "five" if str(d.get("dealMode", "")) == "five" else "classic",
 		"jokers": jokers is bool and jokers == true,
-		# Carte qui mange tout sur son passage : "7" (variante), ou "K" : le Roi (règle classique).
-		"eater": "K" if str(d.get("eater", "")) == "K" else "7",
+		# Carte qui mange tout sur son passage : "K", le Roi (règle classique, par défaut), ou "7" (variante).
+		"eater": "7" if str(d.get("eater", "")) == "7" else "K",
 		# Le Valet peut aussi échanger deux de ses propres pions (rien ne bouge : ça revient à passer).
 		"swapOwn": swap_own is bool and swap_own == true,
 	}

@@ -75,7 +75,7 @@ var pending := {} # message à envoyer dès que la connexion au serveur choisi e
 var pending_since := 0
 var server_info := {"publicUrl": null, "lanUrls": []}
 var local_open := false # section « Réseau local » de l'accueil dépliée
-var online_public := true # dernière partie en ligne créée : publique (dans la liste) ou privée
+var online_public := true # partie en ligne à créer : publique (par défaut, dans la liste) ou privée
 var online_busy := false # recherche ou création d'une partie en ligne en cours
 var online_info := "" # ce qui est en cours (« Recherche de la partie… »)
 var online_ad_pending := false # partie en ligne demandée : l'annoncer dès que son code est connu
@@ -140,7 +140,7 @@ var btn_join: Button
 var online_box: VBoxContainer # section « Jouer en ligne »
 var online_status: Label
 var online_code: LineEdit
-var online_public_check: CheckBox
+var online_private_check: CheckBox # « Partie privée » ; décochée, la partie est publique (dans la liste)
 var btn_online_create: Button
 var btn_online_join: Button
 var games_box: VBoxContainer # liste des parties publiques
@@ -169,7 +169,7 @@ var invite_web: LineEdit
 var invite_godot: LineEdit
 var invite_rows: VBoxContainer # liens du réseau local (navigateur, jeu Godot), cachés pour une partie en ligne
 var invite_hint: Label
-var invite_public: CheckBox # partie en ligne : l'hôte la rend publique ou privée
+var invite_private: CheckBox # partie en ligne : l'hôte la rend privée, ou publique
 var sound: Node
 var btn_start: Button
 var lobby_chat: RichTextLabel
@@ -245,7 +245,7 @@ func _ready() -> void:
 					await Online.list_public_async()
 				await _tour_shot("1d-accueil-en-ligne")
 	if autotest and autotest_online_host != "":
-		online_public_check.button_pressed = autotest_online_host != "private"
+		online_private_check.button_pressed = autotest_online_host == "private"
 		_on_create_online()
 	elif autotest and autotest_online_join != "":
 		# Comme un joueur : tape le code dans « Jouer en ligne » puis clique sur « Rejoindre ».
@@ -423,7 +423,6 @@ func _load_config() -> void:
 		player_name = str(cfg.get_value("tock", "name", ""))
 		server_url = str(cfg.get_value("tock", "server", DEFAULT_SERVER))
 		local_open = bool(cfg.get_value("tock", "local_open", false))
-		online_public = bool(cfg.get_value("tock", "online_public", true))
 		fullscreen = bool(cfg.get_value("tock", "fullscreen", false))
 		sound_on = bool(cfg.get_value("tock", "sound", true))
 		lang = str(cfg.get_value("tock", "lang", ""))
@@ -440,7 +439,6 @@ func _save_config() -> void:
 	cfg.set_value("tock", "name", player_name)
 	cfg.set_value("tock", "server", server_url)
 	cfg.set_value("tock", "local_open", local_open)
-	cfg.set_value("tock", "online_public", online_public)
 	cfg.set_value("tock", "fullscreen", fullscreen)
 	cfg.set_value("tock", "sound", sound_on)
 	cfg.set_value("tock", "lang", lang)
@@ -750,14 +748,12 @@ func _build_home() -> Control:
 	online_box.add_child(crow)
 	btn_online_create = _button("Créer une partie", _on_create_online, true)
 	crow.add_child(btn_online_create)
-	online_public_check = CheckBox.new()
-	online_public_check.text = "Publique (dans la liste)"
-	online_public_check.tooltip_text = "Publique : elle apparaît dans la liste des parties, et tout le monde peut la rejoindre.\nPrivée : seuls ceux à qui tu donnes le code peuvent la rejoindre."
-	online_public_check.button_pressed = online_public
-	online_public_check.toggled.connect(func(on: bool):
-		online_public = on
-		_save_config())
-	crow.add_child(online_public_check)
+	# Partie publique par défaut (dans la liste) ; cochée, elle est privée (le code seulement).
+	online_private_check = CheckBox.new()
+	online_private_check.text = "Partie privée"
+	online_private_check.tooltip_text = "Cochée : seuls ceux à qui tu donnes le code peuvent rejoindre la partie.\nSinon, elle est publique : elle apparaît dans la liste des parties, et tout le monde peut la rejoindre."
+	online_private_check.toggled.connect(func(on: bool): online_public = not on)
+	crow.add_child(online_private_check)
 	var jrow := HBoxContainer.new()
 	online_box.add_child(jrow)
 	online_code = LineEdit.new()
@@ -916,16 +912,15 @@ func _build_lobby() -> Control:
 	invite_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	invite_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint_row.add_child(invite_hint)
-	invite_public = CheckBox.new()
-	invite_public.text = "Publique (dans la liste)"
-	invite_public.tooltip_text = online_public_check.tooltip_text
-	invite_public.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	invite_public.toggled.connect(func(on: bool):
-		online_public = on
-		online_public_check.set_pressed_no_signal(on)
-		_save_config()
-		Online.set_public(on))
-	hint_row.add_child(invite_public)
+	invite_private = CheckBox.new()
+	invite_private.text = "Partie privée"
+	invite_private.tooltip_text = online_private_check.tooltip_text
+	invite_private.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	invite_private.toggled.connect(func(on: bool):
+		online_public = not on
+		online_private_check.set_pressed_no_signal(on)
+		Online.set_public(not on))
+	hint_row.add_child(invite_private)
 
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -954,10 +949,10 @@ func _build_lobby() -> Control:
 	var eat_row := HBoxContainer.new()
 	eat_row.add_theme_constant_override("separation", 18)
 	lobby_options.add_child(eat_row)
-	opt_eater = _option_row("Mange tout sur son passage :", ["le 7 (variante de la table)", "le Roi (règle classique)"], eat_row)
-	opt_eater.item_selected.connect(func(idx): Net.send_msg({"t": "options", "options": {"eater": "K" if idx == 1 else "7"}}))
+	opt_eater = _option_row("Mange tout sur son passage :", ["le Roi (règle classique)", "le 7 (variante de la table)"], eat_row)
+	opt_eater.item_selected.connect(func(idx): Net.send_msg({"t": "options", "options": {"eater": "7" if idx == 1 else "K"}}))
 	opt_eats = CheckBox.new()
-	opt_eats.text = "Le 7 mange aussi les pions de ton équipe"
+	opt_eats.text = "Le Roi mange aussi les pions de ton équipe"
 	opt_eats.toggled.connect(func(on): Net.send_msg({"t": "options", "options": {"sevenEatsTeam": on}}))
 	eat_row.add_child(opt_eats)
 	opt_blocked = _option_row("Si aucune carte n'est jouable, défausser :", ["une carte", "toute sa main s'il n'a aucun pion en jeu"])
@@ -1623,6 +1618,7 @@ func _on_message(msg: Dictionary) -> void:
 			game = {}
 			me = {}
 			chat_msgs = []
+			D.eater = "K" # règle par défaut, pour les règles affichées hors partie
 			_forget_sent()
 			_render()
 			if autotest and restarted and not finishing:
@@ -1650,7 +1646,7 @@ func _process_queue() -> void:
 		var r = msg.get("room")
 		room = r if r is Dictionary else {}
 		_check_online_ad()
-		D.eater = "K" if str(room.get("options", {}).get("eater", "7")) == "K" else "7" # le 7 ou le Roi mange tout
+		D.eater = "7" if str(room.get("options", {}).get("eater", "K")) == "7" else "K" # le Roi (règle classique) ou le 7 mange tout
 		var m = msg.get("me")
 		me = m if m is Dictionary else {}
 		board.set_view(_seat() if _seat() >= 0 else 0)
@@ -2343,7 +2339,7 @@ func _render_online() -> void:
 	var off := Online.state == "off"
 	btn_online_create.disabled = off or online_busy
 	btn_online_join.disabled = off or online_busy
-	online_public_check.disabled = off
+	online_private_check.disabled = off
 	btn_games_refresh.disabled = off or Online.listing or Online.state == "starting"
 	if Online.is_hosting() and Online.ad_code != "":
 		btn_online_create.text = "Créer une autre partie"
@@ -2371,14 +2367,15 @@ func _render_games() -> void:
 			note = _t("Connexion à Epic Online Services…")
 		_:
 			if Online.games.is_empty():
-				note = _t("Recherche des parties…") if Online.listing else _t("Aucune partie publique pour l'instant. Crée la tienne, ou rejoins des amis avec le code de leur partie.")
+				note = _t("Recherche des parties…") if Online.listing else _t("Aucune partie trouvée.")
 	if note != "":
 		var l := _label(note, 14, D.MUTED)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		games_box.add_child(l)
 		if Online.state == "failed":
 			var b := _button("Réessayer", func(): Online.start())
-			b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			games_box.add_child(b)
 		return
 	for g in Online.games:
@@ -2410,7 +2407,7 @@ func _game_row(g: Dictionary) -> Control:
 			bits.append(_t("partie en cours"))
 		_:
 			bits.append(_t("partie terminée"))
-	bits.append(_t("le Roi mange tout") if str(g.get("eater", "7")) == "K" else _t("le 7 mange tout"))
+	bits.append(_t("le 7 mange tout") if str(g.get("eater", "K")) == "7" else _t("le Roi mange tout"))
 	if g.get("jokers", false):
 		bits.append(_t("jokers"))
 	if str(g.get("lang", "")) != "":
@@ -2528,8 +2525,8 @@ func _render_lobby() -> void:
 	var eats: bool = o.get("sevenEatsTeam", true)
 	var one_card := str(o.get("blockedHand", "all")) == "one"
 	var five := str(o.get("dealMode", "classic")) == "five"
-	var king := str(o.get("eater", "7")) == "K"
-	opt_eater.select(1 if king else 0)
+	var king := str(o.get("eater", "K")) != "7"
+	opt_eater.select(0 if king else 1)
 	# L'aide décrit la règle choisie (phrases entières : traduites telles quelles).
 	if king:
 		opt_eater.tooltip_text = "Règle classique : le Roi mange tous les pions qu'il dépasse.\nLe 7 se divise toujours entre tes pions, mais ne mange qu'à l'arrivée de chaque pion."
@@ -2591,10 +2588,10 @@ func _render_invite() -> void:
 	var online_host := hosting and Online.is_hosting() and Online.ad_code == code
 	var online_guest := Net.url.begins_with(Net.EOS_SCHEME)
 	invite_rows.visible = not (online_host or online_guest)
-	invite_public.visible = online_host
+	invite_private.visible = online_host
 	var t := ""
 	if online_host:
-		invite_public.set_pressed_no_signal(Online.ad_public)
+		invite_private.set_pressed_no_signal(not Online.ad_public)
 		if Online.ad_public:
 			lobby_kind.text = "Partie en ligne publique — code"
 			t = _t("Ta partie est dans la liste des parties publiques : n'importe qui peut la rejoindre. Tes amis peuvent aussi taper le code {0} dans « Jouer en ligne ».", [code])

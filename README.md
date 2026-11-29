@@ -9,7 +9,7 @@
 
 Les deux versions parlent le même protocole : un joueur sur le web et un joueur sur Godot peuvent être dans **la même partie**, que l'hôte soit le serveur Node ([`server/`](server/)) ou le jeu Godot.
 
-**Variante jouée :** c'est le **7** qui mange tous les pions sur son passage, pas le Roi. Le Roi sort un pion ou avance de 13, et ne mange qu'à l'arrivée. Toutes les règles sont dans [REGLES.md](REGLES.md).
+**Règle par défaut :** la règle classique, où le **Roi** mange tous les pions sur son passage. Variante de la table, au choix de l'hôte : c'est le **7** qui mange tout, et le Roi ne mange qu'à l'arrivée. Toutes les règles sont dans [REGLES.md](REGLES.md).
 
 ---
 
@@ -19,7 +19,7 @@ Les deux versions parlent le même protocole : un joueur sur le web et un joueur
 
 1. Lance `Tock.exe` (le jeu exporté, voir plus bas), ou ouvre `godot/project.godot` dans **Godot 4.6** et lance le projet (F5).
 2. Entre ton nom. Sous **« Jouer en ligne »** :
-   - **Créer une partie** : coche **« Publique »** pour qu'elle apparaisse dans la liste des parties publiques (tout le monde peut la rejoindre), ou décoche-la pour une partie **privée** (seuls ceux qui ont le code entrent). Le salon affiche le code à donner aux amis, et l'hôte peut changer d'avis (case « Publique » du salon) ;
+   - **Créer une partie** : elle est **publique** (dans la liste des parties, tout le monde peut la rejoindre), sauf si tu coches **« Partie privée »** (seuls ceux qui ont le code entrent). Le salon affiche le code à donner aux amis, et l'hôte peut changer d'avis (case « Partie privée » du salon) ;
    - **Rejoindre** : tape le code reçu (5 caractères), ou clique sur « Rejoindre » dans la liste des **parties publiques** (elle s'actualise toute seule).
 3. Garde le jeu ouvert pendant la partie : c'est lui qui l'héberge.
 
@@ -86,7 +86,7 @@ Partage ensuite `https://ton-app.onrender.com`. Dans Godot, colle `wss://ton-app
 - **Niveau des bots**, réglable bot par bot dans le salon par l'hôte (bouton « Niveau ») : **facile** (se trompe souvent), **moyen** (par défaut, se trompe parfois) ou **fort** (joue toujours le meilleur coup qu'il voit). On peut par exemple prendre des adversaires faciles et un partenaire fort. Quel que soit son niveau, un bot ne voit que ses propres cartes et le plateau, jamais celles des autres joueurs ni le paquet ; un joueur déconnecté est remplacé par un pilote automatique de niveau fort.
 - **Les bots jouent en équipe.** À l'échange, un bot regarde le plateau et donne à son partenaire la carte qui l'aide le plus pour ce qu'elle lui coûte : un As ou un Roi si le partenaire n'a aucun pion en jeu (même son seul), un 7 s'il a des adversaires juste devant lui, la carte qui le fait tomber pile sur un adversaire ou rentrer à la maison, un 4 juste après une sortie…
 - **Règles de la table** (choisies par l'hôte dans le salon) :
-  - **qui mange tout sur son passage** : le **7** (variante, par défaut) ou le **Roi** (règle classique ; le 7 ne mange alors qu'à l'arrivée de chaque pion) ;
+  - **qui mange tout sur son passage** : le **Roi** (règle classique, par défaut ; le 7 ne mange alors qu'à l'arrivée de chaque pion) ou le **7** (variante de la table) ;
   - cette carte mange aussi les pions de son équipe (oui par défaut) ;
   - un joueur bloqué défausse **toute sa main** s'il n'a aucun pion en jeu (il ne pourrait plus jouer de la donne), sinon une carte (défaut) ; ou toujours une seule carte ;
   - cartes par donne : **5, 4, 4** (classique, par défaut), ou toujours 5 (5, 5 puis 3 avec les cartes restantes du paquet) ;
@@ -131,7 +131,7 @@ godot/                 jeu Godot 4.6 (GDScript, interface construite en code)
                        jeu en ligne (online_smoke.tscn)
 tools/installer-eos.ps1  installe l'extension EOSG (version figée, empreinte vérifiée)
 itch/                  page itch.io, politique de confidentialité, contrat de licence, publication
-REGLES.md              règles complètes de la variante
+REGLES.md              règles complètes (règle classique et règles de la table)
 CARTES.md              spécifications pour tes images de cartes
 PROTOCOLE.md           messages échangés client ⇄ serveur (pour d'autres clients)
 ```

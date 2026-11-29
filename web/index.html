@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Tock! — Les petits chevaux canadiens</title>
-  <meta name="description" content="Jeu de Tock en ligne entre amis : parties privées, variante « le 7 mange tout ».">
+  <meta name="description" content="Tock! — Les petits chevaux canadiens : le jeu de Tock entre amis, avec des cartes.">
   <meta name="theme-color" content="#123326">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
@@ -18,7 +18,7 @@
           <span class="logo-marbles" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
           <h1 class="logo">Tock!</h1>
         </div>
-        <p class="tagline">Petits chevaux canadiens · variante <strong>« le 7 mange tout »</strong></p>
+        <p class="tagline">Les petits chevaux canadiens</p>
 
         <label class="field">
           <span>Ton nom</span>
@@ -165,7 +165,7 @@
   <dialog id="rules-dialog">
     <form method="dialog" class="rules">
       <header>
-        <h2>Règles du Tock — variante « le 7 mange tout »</h2>
+        <h2>Règles du Tock</h2>
         <button class="icon-btn" value="close" aria-label="Fermer">✕</button>
       </header>
       <div class="rules-body" data-lang="fr">
@@ -174,17 +174,17 @@
         <p><b>Tour :</b> on joue une carte et on applique son pouvoir. Si une carte est jouable, on est obligé de jouer. Si aucune ne l'est, on défausse une carte ; et un joueur qui n'a aucun pion en jeu (il ne pourrait plus jouer de la donne) défausse toute sa main d'un coup. Règle de table « une carte » : il ne défausse qu'une carte par tour.</p>
         <table class="rules-cards">
           <tr data-card="AH"><th>As</th><td>Sortir un pion de l'enclos <i>ou</i> avancer de 1</td></tr>
-          <tr data-card="KS"><th>Roi</th><td>Sortir un pion <i>ou</i> avancer de 13 (mange seulement à l'arrivée ; avec la règle classique, il mange tous les pions sur son passage)</td></tr>
+          <tr data-card="KS"><th>Roi</th><td>Sortir un pion <i>ou</i> avancer de 13. Règle classique (par défaut) : il <b>mange tous les pions sur son passage</b> ! Avec la variante « le 7 mange tout », il ne mange qu'à l'arrivée.</td></tr>
           <tr data-card="QH"><th>Dame</th><td>Avancer de 12</td></tr>
           <tr data-card="JD"><th>Valet</th><td>Échanger un de ses pions avec un pion d'une autre couleur, sur la piste. Le pion visé ne doit pas être protégé ; le sien peut l'être. Règle de table : aussi deux de ses propres pions (rien ne bouge : ça revient à passer)</td></tr>
-          <tr data-card="7C" class="hl"><th>7</th><td>Avancer de 7, <b>divisible</b> entre plusieurs pions différents (4 + 3, 3 + 2 + 1 + 1…), chaque pion n'en recevant qu'une part. Il doit être joué en entier et <b>mange tous les pions sur son passage</b> ! (Avec la règle classique, c'est le Roi qui mange : le 7 ne mange qu'à l'arrivée de chaque pion.)</td></tr>
+          <tr data-card="7C"><th>7</th><td>Avancer de 7, <b>divisible</b> entre plusieurs pions différents (4 + 3, 3 + 2 + 1 + 1…), chaque pion n'en recevant qu'une part. Il doit être joué en entier ; chaque pion ne mange qu'à son arrivée. Variante de la table « le 7 mange tout » : c'est le 7 qui <b>mange tous les pions sur son passage</b>, et le Roi seulement à l'arrivée.</td></tr>
           <tr data-card="4S"><th>4</th><td>Reculer de 4</td></tr>
           <tr data-card="9D"><th>2 3 5 6 8 9 10</th><td>Avancer d'autant de cases</td></tr>
           <tr data-card="JKR"><th>Joker</th><td>Variante de table (2 jokers) : sortir un pion <i>ou</i> avancer de 18, puis <b>piocher une carte</b> et rejouer tout de suite <i>ou</i> plus tard</td></tr>
         </table>
         <p><b>Jokers (option de la table) :</b> le paquet a 54 cartes, mais les donnes n'en distribuent que 52 ; les 2 qui restent servent aux pioches des jokers. Après un joker, on pioche une carte du paquet en cours, puis on peut rejouer tout de suite, ou garder ses cartes pour plus tard (bouton « Rejouer plus tard »). En fin de donne, un joueur qui a encore des cartes continue à jouer seul jusqu'à les avoir toutes jouées.</p>
         <p><b>Manger :</b> un pion qui termine son déplacement sur un autre pion le renvoie dans son enclos — même celui du partenaire. On ne peut pas s'arrêter sur son propre pion. On saute librement par-dessus les autres pions.</p>
-        <p><b>Qui mange tout sur son passage (règle de la table) :</b> le <b>7</b> (variante, par défaut), ou le <b>Roi</b> comme dans la règle classique. Cette carte mange tous les pions qu'elle dépasse et celui de sa case d'arrivée, y compris ceux de son équipe (sauf si la table décide de les épargner).</p>
+        <p><b>Qui mange tout sur son passage (règle de la table) :</b> le <b>Roi</b> (règle classique, par défaut), ou le <b>7</b> (variante de la table). Cette carte mange tous les pions qu'elle dépasse et celui de sa case d'arrivée, y compris ceux de son équipe (sauf si la table décide de les épargner).</p>
         <p><b>Pion protégé :</b> un pion qui vient de sortir, posé sur sa case départ (🛡), ne peut être ni mangé, ni dépassé, ni visé par un Valet tant qu'il n'a pas bougé. Il bloque tout le monde ! Son propriétaire peut, lui, le faire partir avec un Valet : il perd alors sa protection.</p>
         <p><b>Maison :</b> on y entre depuis le <b>pieu</b> (la flèche, 2 cases avant sa case départ), au compte exact ; sinon on continue et on refait un tour. Avec le compte exact, on peut aussi choisir de passer devant sa maison et de continuer sur la piste. Pas de saut dans la maison, et jamais à reculons. <i>Astuce : sortir un pion puis reculer de 4 le place à 2 cases de sa maison.</i></p>
         <p><b>Partenaire :</b> quand tous vos pions sont rentrés, vous jouez ceux de votre partenaire — y compris le reste d'un 7.</p>
@@ -195,17 +195,17 @@
         <p><b>Turn:</b> play a card and apply its power. If a card can be played, you must play. If none can, discard one card; a player with no pawn in play (who could not play for the rest of the deal) discards their whole hand at once. Table rule “one card”: they only discard one card per turn.</p>
         <table class="rules-cards">
           <tr data-card="AH"><th>Ace</th><td>Bring a pawn out of the pen <i>or</i> move 1</td></tr>
-          <tr data-card="KS"><th>King</th><td>Bring a pawn out <i>or</i> move 13 (captures only where it lands; with the classic rule, it captures every pawn it passes)</td></tr>
+          <tr data-card="KS"><th>King</th><td>Bring a pawn out <i>or</i> move 13. Classic rule (default): it <b>captures every pawn it passes</b>! With the house rule “the 7 eats all”, it only captures where it lands.</td></tr>
           <tr data-card="QH"><th>Queen</th><td>Move 12</td></tr>
           <tr data-card="JD"><th>Jack</th><td>Swap one of your pawns with a pawn of another colour, on the track. The targeted pawn must not be protected; yours may be. Table rule: also two of your own pawns (nothing moves: it amounts to passing)</td></tr>
-          <tr data-card="7C" class="hl"><th>7</th><td>Move 7, <b>split</b> between several different pawns (4 + 3, 3 + 2 + 1 + 1…), each pawn getting only one part. It must be played in full and <b>captures every pawn it passes</b>! (With the classic rule, the King is the one that captures: the 7 only captures where each pawn lands.)</td></tr>
+          <tr data-card="7C"><th>7</th><td>Move 7, <b>split</b> between several different pawns (4 + 3, 3 + 2 + 1 + 1…), each pawn getting only one part. It must be played in full; each pawn only captures where it lands. House rule “the 7 eats all”: the 7 is the one that <b>captures every pawn it passes</b>, and the King only where it lands.</td></tr>
           <tr data-card="4S"><th>4</th><td>Move back 4</td></tr>
           <tr data-card="9D"><th>2 3 5 6 8 9 10</th><td>Move that many spaces</td></tr>
           <tr data-card="JKR"><th>Joker</th><td>Table option (2 jokers): bring a pawn out <i>or</i> move 18, then <b>draw a card</b> and play again right away <i>or</i> later</td></tr>
         </table>
         <p><b>Jokers (table option):</b> the deck has 54 cards, but the deals only hand out 52; the 2 left over are used for joker draws. After a joker, you draw a card from the current deck, then you may play again right away, or keep your cards for later (“Play later” button). At the end of a deal, a player who still has cards keeps playing alone until they have played them all.</p>
         <p><b>Capturing:</b> a pawn that ends its move on another pawn sends it back to its pen — even your partner's. You cannot stop on your own pawn. You freely jump over the other pawns.</p>
-        <p><b>Who captures everything it passes (table rule):</b> the <b>7</b> (house rule, default), or the <b>King</b> as in the classic rule. That card captures every pawn it passes and the one on the square where it lands, including your team's (unless the table decides to spare them).</p>
+        <p><b>Who captures everything it passes (table rule):</b> the <b>King</b> (classic rule, default), or the <b>7</b> (house rule). That card captures every pawn it passes and the one on the square where it lands, including your team's (unless the table decides to spare them).</p>
         <p><b>Protected pawn:</b> a pawn that has just come out, standing on its start square (🛡), cannot be captured, passed or targeted by a Jack until it has moved. It blocks everyone! Its owner may move it away with a Jack: it then loses its protection.</p>
         <p><b>Home:</b> you enter it from the <b>stake</b> (the arrow, 2 squares before your start square), with the exact count; otherwise you keep going and go round again. With the exact count, you may also choose to go past your home and keep going on the track. No jumping inside the home, and never backwards. <i>Tip: bringing a pawn out then moving back 4 puts it 2 squares from its home.</i></p>
         <p><b>Partner:</b> once all your pawns are home, you play your partner's — including the rest of a 7.</p>

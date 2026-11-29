@@ -64,10 +64,10 @@ export const DEFAULT_OPTIONS = Object.freeze({
   /** true : 2 jokers en plus dans le paquet (sortir ou avancer de 18, puis piocher et rejouer). */
   jokers: false,
   /**
-   * Carte qui mange tous les pions sur son passage : '7' (variante de la table) ; 'K' : le Roi, comme dans la
-   * règle classique (le 7 mange alors seulement à l'arrivée de chaque pion, comme les autres cartes).
+   * Carte qui mange tous les pions sur son passage : 'K', le Roi, comme dans la règle classique (par défaut ; le 7
+   * mange alors seulement à l'arrivée de chaque pion, comme les autres cartes) ; '7' : variante de la table.
    */
-  eater: '7',
+  eater: 'K',
   /** true : le Valet peut aussi échanger deux de ses propres pions (rien ne bouge : ça revient à passer). */
   swapOwn: false,
 });
@@ -101,7 +101,7 @@ export function normalizeOptions(o = {}) {
     sevenEatsTeam: !(o && o.sevenEatsTeam === false),
     dealMode: o && o.dealMode === 'five' ? 'five' : 'classic',
     jokers: !!(o && o.jokers === true),
-    eater: o && o.eater === 'K' ? 'K' : '7',
+    eater: o && o.eater === '7' ? '7' : 'K',
     swapOwn: !!(o && o.swapOwn === true),
   };
 }

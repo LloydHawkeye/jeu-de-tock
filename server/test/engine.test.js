@@ -7,7 +7,9 @@ const { BASE, HOME } = E;
 
 /** Partie en phase de jeu, plateau vide, au tour de `turn`, avec les mains données. */
 function setup({ hands = [[], [], [], []], turn = 0, options = {} } = {}) {
-  const st = E.createGame({ seed: 1, dealer: 3, options });
+  // Ces tests de règles ont été écrits pour la variante « le 7 mange tout » ; la règle classique (le Roi mange
+  // tout, par défaut dans le jeu) est testée à part, avec eater: 'K'.
+  const st = E.createGame({ seed: 1, dealer: 3, options: { eater: '7', ...options } });
   st.board = E.newBoard();
   st.hands = hands.map((h) => h.slice());
   st.phase = 'play';
@@ -441,10 +443,10 @@ test('le même donneur distribue tout le paquet ; il change quand on rebat, et l
 test('donnes 5-4-4 (règle classique), échange avec le partenaire', () => {
   assert.equal(E.normalizeOptions({}).dealMode, 'classic', 'donnes 5-4-4 par défaut');
   assert.deepEqual(E.normalizeOptions({}), { ...E.DEFAULT_OPTIONS }, 'options par défaut');
-  assert.equal(E.normalizeOptions({}).eater, '7', 'le 7 mange tout par défaut');
+  assert.equal(E.normalizeOptions({}).eater, 'K', 'le Roi mange tout par défaut (règle classique)');
   assert.equal(E.normalizeOptions({}).swapOwn, false, 'pas d’échange entre ses propres pions par défaut');
-  assert.equal(E.normalizeOptions({ eater: 'K', swapOwn: true }).eater, 'K');
-  assert.equal(E.normalizeOptions({ eater: 'Q', swapOwn: 'oui' }).eater, '7');
+  assert.equal(E.normalizeOptions({ eater: '7', swapOwn: true }).eater, '7');
+  assert.equal(E.normalizeOptions({ eater: 'Q', swapOwn: 'oui' }).eater, 'K');
   assert.equal(E.normalizeOptions({ eater: 'Q', swapOwn: 'oui' }).swapOwn, false);
   assert.equal(E.normalizeOptions({ dealMode: 'five', blockedHand: 'one' }).dealMode, 'five');
   assert.equal(E.normalizeOptions({ dealMode: 'five', blockedHand: 'one' }).blockedHand, 'one');
