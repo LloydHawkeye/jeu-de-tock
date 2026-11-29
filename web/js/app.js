@@ -679,7 +679,6 @@ function renderGame() {
     names: room.seats.map((s, i) => s.name || t(SEAT_COLORS[i].name)),
     subs: room.seats.map((s, i) => {
       if (s.kind === 'human' && !s.connected) return s.autopilot ? t('pilote auto') : t('déconnecté');
-      if (g.controlled[i] !== i) return t('joue {0}', t(SEAT_COLORS[g.controlled[i]].name));
       if (g.phase === 'exchange' && i === starter()) return t('commence');
       return '';
     }),

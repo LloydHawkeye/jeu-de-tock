@@ -2798,15 +2798,12 @@ func _render_game() -> void:
 	var seats: Array = room.get("seats", [])
 	var names := []
 	var subs := []
-	var controlled: Array = game.get("controlled", [0, 1, 2, 3])
 	for s in D.SEATS:
 		var st: Dictionary = seats[s]
 		names.append(str(st.get("name", "")))
 		var sub := ""
 		if st.get("kind") == "human" and not st.get("connected", true):
 			sub = _t("pilote auto") if st.get("autopilot", false) else _t("déconnecté")
-		elif int(controlled[s]) != s:
-			sub = _t("joue {0}", [_t(D.SEAT_NAMES[int(controlled[s])])])
 		elif game.get("phase") == "exchange" and s == _starter():
 			sub = _t("commence")
 		subs.append(sub)
@@ -3713,10 +3710,10 @@ func _autotest_finish(code: int, why: String) -> void:
 		board.set_marks({})
 		board.set_pawns([[0, -1, -1, -1], [18, -1, -1, -1], [36, -1, -1, -1], [54, -1, -1, -1]], fr)
 		await _tour_shot("11-pions-proteges")
-		# Maisons pleines et étiquettes sous les noms (« joue Jaune »…) : elles ne passent plus sous les pions rentrés.
+		# Maisons pleines et étiquettes sous les noms (« pilote auto »…) : elles ne passent plus sous les pions rentrés.
 		var home4 := [100, 101, 102, 103]
 		board.set_pawns([home4, home4, home4, home4], [[false, false, false, false], [false, false, false, false], [false, false, false, false], [false, false, false, false]])
-		board.set_info(["Ginette", "Gaston", "Snametr", "Réjean"], [_t("joue {0}", [_t("Jaune")]), _t("commence"), _t("joue {0}", [_t("Rouge")]), _t("pilote auto")], -1)
+		board.set_info(["Ginette", "Gaston", "Snametr", "Réjean"], [_t("déconnecté"), _t("commence"), _t("pilote auto"), _t("pilote auto")], -1)
 		await _tour_shot("11c-etiquettes")
 		board.show_banner("À toi de jouer !", "Ginette t'a donné : Roi")
 		await get_tree().create_timer(0.5).timeout

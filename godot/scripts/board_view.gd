@@ -631,7 +631,7 @@ func _draw() -> void:
 		_text(font, lp, nm, 27, D.GOLD_LIGHT if active2 else Color.WHITE)
 		if str(subs[s]) != "":
 			# Du côté du centre du plateau : pour les deux joueurs du bas, en dessous, elle tombait sur leur maison et les
-			# pions rentrés la cachaient (« joue Bleu » quand on joue les pions de son partenaire).
+			# pions rentrés la cachaient.
 			_text_outline(font, lp + Vector2(0, 38 if lp.y < 500.0 else -38), str(subs[s]), 20, Color("#fff3d6"))
 
 	# Trajets du pion choisi ou survolé : un trait relie le pion à chaque case d'arrivée en suivant les cases
