@@ -629,7 +629,9 @@ func _draw() -> void:
 		draw_style_box(_sb(Color(0.14, 0.07, 0.016, 0.66), 21, D.GOLD_LIGHT if active2 else D.SEAT_MAIN[s], 5 if active2 else 3), Rect2(lp.x - bw * 0.5, lp.y - 21, bw, 42))
 		_text(font, lp, nm, 27, D.GOLD_LIGHT if active2 else Color.WHITE)
 		if str(subs[s]) != "":
-			_text_outline(font, lp + Vector2(0, 38), str(subs[s]), 20, Color("#fff3d6"))
+			# Du côté du centre du plateau : pour les deux joueurs du bas, en dessous, elle tombait sur leur maison et les
+			# pions rentrés la cachaient (« joue Bleu » quand on joue les pions de son partenaire).
+			_text_outline(font, lp + Vector2(0, 38 if lp.y < 500.0 else -38), str(subs[s]), 20, Color("#fff3d6"))
 
 	# Trajets du pion choisi ou survolé : un trait relie le pion à chaque case d'arrivée en suivant les cases
 	# traversées (par exemple un 7 qui passe à côté d'une maison pleine et repart sur la piste). Sur chaque case

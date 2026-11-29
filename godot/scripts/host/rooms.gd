@@ -75,6 +75,26 @@ func set_public_url(url) -> void:
 		send(c.conn, info)
 
 
+## L'hébergement s'arrête : prévient les joueurs encore connectés (message en français, traduit par leur jeu), qui
+## reviennent à l'accueil sans essayer de se reconnecter. Renvoie le nombre de joueurs prévenus.
+func notify_closed(message: String) -> int:
+	var n := 0
+	for c in clients.values():
+		if c.conn != null and c.conn.is_open():
+			send(c.conn, {"t": "closed", "message": message})
+			n += 1
+	return n
+
+
+## Joueurs connectés en ce moment, sauf `except_id` (en général, le joueur de ce jeu).
+func connected_count(except_id := "") -> int:
+	var n := 0
+	for c in clients.values():
+		if c.id != except_id and c.conn != null and c.conn.is_open():
+			n += 1
+	return n
+
+
 # ------------------------------------------------------------------ connexions
 func on_open(_conn) -> void:
 	pass

@@ -95,6 +95,9 @@ function godotKeys() {
     // Listes de choix : _option_row("…", ["a", "b"]) et add_item("…").
     for (const m of src.matchAll(/_option_row\([^[\n]*\[([^\]\n]*)\]/g)) keys.push(...collect(m[1], new RegExp(QUOTED, 'g')));
     keys.push(...collect(src, new RegExp(String.raw`add_item\(\s*${QUOTED}`, 'g')));
+    // Confirmations : _confirm("titre", "explication", "bouton", action) ; fin de l'hébergement : notify_closed("…").
+    for (const m of src.matchAll(/\b_confirm\(([^\n]*)\)/g)) keys.push(...collect(m[1], new RegExp(QUOTED, 'g')));
+    keys.push(...collect(src, new RegExp(String.raw`\bnotify_closed\(\s*${QUOTED}`, 'g')));
     // Lignes d'invitation : _invite_row(parent, "titre", "bouton", "quoi").
     for (const m of src.matchAll(/_invite_row\(\w+,([^)\n]*)\)/g)) keys.push(...collect(m[1], new RegExp(QUOTED, 'g')));
   }
@@ -108,7 +111,7 @@ function godotKeys() {
     .filter((f) => fs.existsSync(path.join(ROOT, f)))
     .map(read)
     .join('\n');
-  for (const m of online.matchAll(new RegExp(String.raw`(?:\berror\s*=|\b_fail\(|"error":)\s*${QUOTED}`, 'g'))) {
+  for (const m of online.matchAll(new RegExp(String.raw`(?:\berror\s*=|\b_fail\(|"error":|\bnotify_closed\()\s*${QUOTED}`, 'g'))) {
     const raw = m.slice(1).find((x) => x !== undefined);
     if (raw) keys.push(unescape(raw).replace(/%s|%d/g, (() => { let k = 0; return () => `{${k++}}`; })()));
   }

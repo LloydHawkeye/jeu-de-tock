@@ -6,9 +6,11 @@ export class Net extends EventTarget {
     this.ws = null;
     this.retry = 0;
     this.connected = false;
+    this.stopped = false;
   }
 
   connect() {
+    if (this.stopped) return;
     let ws;
     try {
       ws = new WebSocket(this.url);
@@ -39,7 +41,17 @@ export class Net extends EventTarget {
     ws.onerror = () => {};
   }
 
+  /** Arrête la connexion pour de bon (l'hôte a arrêté la partie) : plus de reconnexion. */
+  stop() {
+    this.stopped = true;
+    const ws = this.ws;
+    this.ws = null;
+    this.connected = false;
+    if (ws) ws.close();
+  }
+
   scheduleReconnect() {
+    if (this.stopped) return;
     const delay = Math.min(8000, 400 * 2 ** this.retry++);
     setTimeout(() => this.connect(), delay);
   }

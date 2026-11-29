@@ -85,6 +85,15 @@ test('Godot en ligne (EOS) : un jeu héberge, un autre rejoint par le code et jo
   assert.match(host.log.text, /partie créée : /);
 });
 
+test('Godot en ligne (EOS) : l’hôte retourne à l’accueil et arrête, l’invité est prévenu et revient à l’accueil', { skip: skipEos, timeout: 300_000 }, async (t) => {
+  const host = startGodot(t, ['--autotest', '--online-host=private', '--wait-humans=2', '--name=Hote', '--stop-after=2', '--bot-delay=1', '--eos-cache=test-hote']);
+  const [, code] = await waitFor(host.log, /partie en ligne créée : ([A-Z0-9]{5})/, 90_000);
+  const guest = startGodot(t, ['--autotest', `--online-join=${code}`, '--name=Invite', '--moves=40', '--eos-cache=test-invite']);
+  await waitFor(host.log, /fin \(0\) : hébergement arrêté/, 200_000);
+  await waitFor(guest.log, /hébergement arrêté par l'hôte : L'hôte a arrêté la partie\./, 30_000);
+  assert.doesNotMatch(guest.log.text, /ouverte ailleurs/);
+});
+
 test('Godot héberge sur le réseau local : partie complète jouée par WebSocket', { skip }, async (t) => {
   const port = 3700 + Math.floor(Math.random() * 200);
   const proc = spawn(GODOT, ['--headless', '--path', project, '--', '--host-only', `--port=${port}`, '--bot-delay=1', '--grace-ms=200'], {

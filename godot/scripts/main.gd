@@ -38,6 +38,8 @@ const HAND_ZOOM := 1.3 # cartes de la main plus grandes que CardView.BASE_SIZE, 
 const HAND_HEIGHT := 152.0
 ## Tailles des cartes de la main au choix du joueur (bouton « Cartes : ... »).
 const CARD_SIZES := [[0.85, "petites"], [1.0, "moyennes"], [1.2, "grandes"]]
+const BG_COLOR := Color("#123326") # fond de l'écran
+const WINDOW_COLOR := Color("#0d261c") # fond des fenêtres (règles, options…) et des menus
 const GAMES_REFRESH_MS := 20000 # actualisation de la liste des parties publiques
 ## Une partie en ligne créée il y a quelques secondes met un moment à apparaître chez Epic (7 à 8 s) :
 ## la recherche par code réessaie pendant ce temps avant de dire qu'elle n'existe pas.
@@ -108,7 +110,7 @@ var autotest_table := {} # --table=eater=K,swapOwn=true : règles de la table po
 
 ## Rappel « c'est ton tour » (voir _check_nudge) : premier rappel nudge_first_ms après le début de mon tour,
 ## puis le son toutes les nudge_repeat_ms si je ne touche à rien.
-var nudge_first_ms := 10000
+var nudge_first_ms := 20000
 var nudge_repeat_ms := 30000
 var nudge_since := 0
 var nudge_last := 0
@@ -202,7 +204,13 @@ var win_title: Label
 var win_sub: Label
 var win_actions: HBoxContainer
 var rules_overlay: Control
-var quit_overlay: Control
+var confirm_overlay: Control # confirmation : quitter le jeu, arrêter l'hébergement…
+var confirm_title: Label
+var confirm_sub: Label
+var confirm_ok: Button
+var confirm_action := Callable()
+var autotest_stop_after := 0 # --stop-after=N : l'hôte retourne à l'accueil puis arrête l'hébergement (test)
+var stop_requested := false
 var toasts: VBoxContainer
 
 
@@ -334,8 +342,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_toggle_fullscreen()
 			accept_event()
 		elif k.keycode == KEY_ESCAPE:
-			if quit_overlay.visible:
-				quit_overlay.visible = false
+			if confirm_overlay.visible:
+				confirm_overlay.visible = false
 			elif credits_overlay.visible:
 				credits_overlay.visible = false
 			elif rules_overlay.visible:
@@ -387,7 +395,7 @@ func _waiting_for_me() -> bool:
 	return _is_my_turn() and sent_act_version != int(game.get("version", -1)) and not _actions().is_empty()
 
 
-## Rappel quand c'est à moi de jouer (ou de donner ma carte) depuis 10 s : le son du tour, la ligne d'aide
+## Rappel quand c'est à moi de jouer (ou de donner ma carte) depuis 20 s : le son du tour, la ligne d'aide
 ## qui pulse, et la barre des tâches qui clignote si la fenêtre n'est pas au premier plan. La ligne pulse
 ## jusqu'à ce que je joue (bouger la souris ne l'efface pas : je ne l'ai peut-être pas vue). Le son revient
 ## toutes les 30 s, seulement si je n'ai touché à rien depuis le rappel précédent (sans doute loin de l'écran).
@@ -545,6 +553,8 @@ func _parse_args() -> void:
 			autotest_online_host = "private" if a == "--online-host=private" else "public"
 		elif a.begins_with("--online-join="):
 			autotest_online_join = a.substr(14).to_upper()
+		elif a.begins_with("--stop-after="):
+			autotest_stop_after = int(a.substr(13))
 		elif a.begins_with("--wait-humans="):
 			autotest_wait_humans = clampi(int(a.substr(14)), 1, 4)
 	if autotest or fresh_id:
@@ -559,7 +569,10 @@ func _parse_args() -> void:
 func _make_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font_size = 16
-	var panel := _sb(Color(0.03, 0.1, 0.075, 0.84), 14, Color(1, 1, 1, 0.1), 1)
+	# Bordures fines : couleurs opaques, déjà mélangées à leur fond (les panneaux sont posés sur le fond de l'écran).
+	# Semi-transparentes, les bandes de lissage se superposaient dans les arrondis : des points plus clairs aux coins.
+	var panel_bg := _panel_bg()
+	var panel := _sb(panel_bg, 14, _over(panel_bg, Color(1, 1, 1, 0.1)), 1)
 	panel.set_content_margin_all(12)
 	t.set_stylebox("panel", "PanelContainer", panel)
 	var bn := _sb(Color(1, 1, 1, 0.08), 10, Color(1, 1, 1, 0.12), 1)
@@ -598,6 +611,18 @@ func _make_theme() -> Theme:
 		t.set_stylebox(st, "CheckBox", cb)
 	for st in ["hover", "hover_pressed"]:
 		t.set_stylebox(st, "CheckBox", cbh)
+	# Interrupteurs (son, plein écran) : sans fond, comme les cases à cocher. Le thème par défaut de Godot dessinait une
+	# barre grise derrière, aux coins mal lissés.
+	for st in ["normal", "pressed", "disabled", "focus"]:
+		t.set_stylebox(st, "CheckButton", cb)
+	for st in ["hover", "hover_pressed"]:
+		t.set_stylebox(st, "CheckButton", cbh)
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		t.set_color(c, "CheckButton", D.TEXT)
+	t.set_icon("checked", "CheckButton", _svg_icon(SWITCH_ON, 1.0))
+	t.set_icon("unchecked", "CheckButton", _svg_icon(SWITCH_OFF, 1.0))
+	t.set_icon("checked_disabled", "CheckButton", _svg_icon(SWITCH_ON, 0.45))
+	t.set_icon("unchecked_disabled", "CheckButton", _svg_icon(SWITCH_OFF, 0.45))
 	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 		t.set_color(c, "CheckBox", D.TEXT)
 	t.set_color("font_disabled_color", "CheckBox", Color(1, 1, 1, 0.4))
@@ -605,22 +630,23 @@ func _make_theme() -> Theme:
 	t.set_icon("unchecked", "CheckBox", _svg_icon(CHECK_OFF, 1.0))
 	t.set_icon("checked_disabled", "CheckBox", _svg_icon(CHECK_ON, 0.45))
 	t.set_icon("unchecked_disabled", "CheckBox", _svg_icon(CHECK_OFF, 0.45))
-	var pm := _sb(Color("#0d261c"), 10, Color(1, 1, 1, 0.16), 1)
+	var pm := _sb(WINDOW_COLOR, 10, _over(WINDOW_COLOR, Color(1, 1, 1, 0.16)), 1)
 	pm.set_content_margin_all(6)
 	t.set_stylebox("panel", "PopupMenu", pm)
 	t.set_stylebox("hover", "PopupMenu", _sb(Color(1, 1, 1, 0.14), 6))
 	t.set_color("font_color", "PopupMenu", D.TEXT)
 	t.set_color("font_hover_color", "PopupMenu", Color.WHITE)
-	var tip := _sb(Color("#0d261c"), 8, Color(1, 1, 1, 0.2), 1)
+	var tip := _sb(WINDOW_COLOR, 8, _over(WINDOW_COLOR, Color(1, 1, 1, 0.2)), 1)
 	tip.set_content_margin_all(8)
 	t.set_stylebox("panel", "TooltipPanel", tip)
 	t.set_color("font_color", "TooltipLabel", D.TEXT)
-	var le := _sb(Color(0, 0, 0, 0.3), 10, Color(1, 1, 1, 0.14), 1)
+	# Champs de saisie : toujours dans un panneau.
+	var le := _sb(_over(panel_bg, Color(0, 0, 0, 0.3)), 10, _over(panel_bg, Color(1, 1, 1, 0.14)), 1)
 	le.set_content_margin_all(9)
 	var lf := le.duplicate() as StyleBoxFlat
 	lf.border_color = D.GOLD
 	var lr := le.duplicate() as StyleBoxFlat
-	lr.bg_color = Color(0, 0, 0, 0.18)
+	lr.bg_color = _over(panel_bg, Color(0, 0, 0, 0.18))
 	t.set_stylebox("normal", "LineEdit", le)
 	t.set_stylebox("focus", "LineEdit", lf)
 	t.set_stylebox("read_only", "LineEdit", lr)
@@ -632,6 +658,9 @@ func _make_theme() -> Theme:
 	return t
 
 
+## Interrupteur (CheckButton) : allumé, piste dorée et bouton foncé à droite ; éteint, piste sombre bordée, bouton à gauche.
+const SWITCH_ON := """<svg xmlns="http://www.w3.org/2000/svg" width="44" height="24"><rect x="1" y="1" width="42" height="22" rx="11" fill="#f3c44f"/><circle cx="32" cy="12" r="7.5" fill="#3a2a00"/></svg>"""
+const SWITCH_OFF := """<svg xmlns="http://www.w3.org/2000/svg" width="44" height="24"><rect x="2" y="2" width="40" height="20" rx="10" fill="#000" fill-opacity=".25" stroke="#eef5ef" stroke-opacity=".75" stroke-width="2"/><circle cx="12" cy="12" r="6" fill="#eef5ef" fill-opacity=".8"/></svg>"""
 const CHECK_ON := """<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"><rect x="1" y="1" width="20" height="20" rx="5" fill="#f3c44f"/><path d="M5.5 11.5l4 4 7-8.5" fill="none" stroke="#3a2a00" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>"""
 const CHECK_OFF := """<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"><rect x="2" y="2" width="18" height="18" rx="4.5" fill="#000" fill-opacity=".25" stroke="#eef5ef" stroke-opacity=".75" stroke-width="2"/></svg>"""
 
@@ -640,6 +669,21 @@ func _svg_icon(svg: String, alpha: float) -> Texture2D:
 	var img := Image.new()
 	img.load_svg_from_string(svg if alpha >= 1.0 else svg.replace("<svg ", "<svg opacity=\"%s\" " % alpha))
 	return ImageTexture.create_from_image(img)
+
+
+## Fond de la liste des parties publiques (dans le panneau de l'accueil).
+static func _games_bg() -> Color:
+	return _over(_panel_bg(), Color(0, 0, 0, 0.18))
+
+
+## Fond (opaque) des panneaux, posés sur le fond de l'écran.
+static func _panel_bg() -> Color:
+	return _over(BG_COLOR, Color(0.03, 0.1, 0.075, 0.84))
+
+
+## Couleur `top` posée sur `under` (opaque) : le même rendu, sans transparence.
+static func _over(under: Color, top: Color) -> Color:
+	return Color(lerpf(under.r, top.r, top.a), lerpf(under.g, top.g, top.a), lerpf(under.b, top.b, top.a), 1.0)
 
 
 func _sb(bg: Color, radius: int, border := Color(0, 0, 0, 0), bw := 0) -> StyleBoxFlat:
@@ -706,7 +750,7 @@ func _rich() -> RichTextLabel:
 
 func _build_ui() -> void:
 	var bg := ColorRect.new()
-	bg.color = Color("#123326")
+	bg.color = BG_COLOR
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
@@ -718,7 +762,7 @@ func _build_ui() -> void:
 		add_child(screens[k])
 	_build_win_overlay()
 	_build_rules_overlay()
-	_build_quit_overlay()
+	_build_confirm_overlay()
 	_build_options_overlay()
 	_build_credits_overlay()
 	# Notifications en haut, sous la barre, pour ne pas cacher la main.
@@ -781,7 +825,7 @@ func _build_home() -> Control:
 	home_host_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	home_host_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	home_host_row.add_child(home_host_label)
-	var stop := _button("Arrêter", _on_stop_hosting)
+	var stop := _button("Arrêter", _ask_stop_hosting)
 	stop.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	home_host_row.add_child(stop)
 	home_host_row.visible = false
@@ -874,7 +918,7 @@ func _build_home() -> Control:
 	gh.add_child(btn_games_refresh)
 	var gp := PanelContainer.new()
 	gp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var gsb := _sb(Color(0, 0, 0, 0.18), 12, Color(1, 1, 1, 0.08), 1)
+	var gsb := _sb(_games_bg(), 12, _over(_games_bg(), Color(1, 1, 1, 0.08)), 1)
 	gsb.set_content_margin_all(8)
 	gp.add_theme_stylebox_override("panel", gsb)
 	right.add_child(gp)
@@ -1218,7 +1262,7 @@ func _build_game() -> Control:
 
 ## Fond d'une fenêtre par-dessus le jeu (règles, fin de partie) : opaque, pour bien se lire.
 func _window_style() -> StyleBoxFlat:
-	var sb := _sb(Color("#0d261c"), 16, Color(1, 1, 1, 0.16), 1)
+	var sb := _sb(WINDOW_COLOR, 16, _over(WINDOW_COLOR, Color(1, 1, 1, 0.16)), 1)
 	sb.shadow_color = Color(0, 0, 0, 0.5)
 	sb.shadow_size = 24
 	sb.content_margin_left = 24
@@ -1467,12 +1511,12 @@ func _apply_lang(l: String) -> void:
 	_render()
 
 
-## Confirmation avant de quitter quand ce jeu héberge : les parties s'arrêtent pour tout le monde.
-func _build_quit_overlay() -> void:
-	quit_overlay = _overlay_base()
+## Fenêtre de confirmation (quitter le jeu, arrêter l'hébergement…) : titre, explication et bouton choisis par _confirm.
+func _build_confirm_overlay() -> void:
+	confirm_overlay = _overlay_base()
 	var cc := CenterContainer.new()
 	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
-	quit_overlay.add_child(cc)
+	confirm_overlay.add_child(cc)
 	var p := PanelContainer.new()
 	p.custom_minimum_size = Vector2(420, 0)
 	p.add_theme_stylebox_override("panel", _window_style())
@@ -1480,26 +1524,40 @@ func _build_quit_overlay() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	p.add_child(v)
-	var title := _label("Quitter le jeu ?", 30, D.GOLD_LIGHT)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(title)
-	var sub := _label("Ce jeu héberge des parties : en le quittant, elles s'arrêtent pour tous les joueurs.", 15, D.MUTED)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(sub)
+	confirm_title = _label("", 30, D.GOLD_LIGHT)
+	confirm_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(confirm_title)
+	confirm_sub = _label("", 15, D.MUTED)
+	confirm_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	confirm_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(confirm_sub)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 8)
-	row.add_child(_button("Quitter le jeu", func(): Online.quit_game(), true))
-	row.add_child(_button("Annuler", func(): quit_overlay.visible = false))
+	confirm_ok = _button("", func():
+		confirm_overlay.visible = false
+		if confirm_action.is_valid():
+			confirm_action.call(), true)
+	row.add_child(confirm_ok)
+	row.add_child(_button("Annuler", func(): confirm_overlay.visible = false))
 	v.add_child(row)
-	add_child(quit_overlay)
+	add_child(confirm_overlay)
 
 
-## Online.quit_game retire d'abord l'annonce de la partie en ligne, puis ferme le jeu.
+## Demande confirmation : textes en français (traduits à l'affichage), puis `action` si le joueur confirme.
+func _confirm(title: String, text: String, ok: String, action: Callable) -> void:
+	confirm_title.text = title
+	confirm_sub.text = text
+	confirm_ok.text = ok
+	confirm_action = action
+	confirm_overlay.visible = true
+
+
+## Quand ce jeu héberge, confirmation d'abord : les parties s'arrêtent pour tout le monde (les joueurs encore
+## connectés sont prévenus par Online.quit_game, qui retire aussi l'annonce de la partie en ligne).
 func _on_quit_game() -> void:
 	if Host.is_running():
-		quit_overlay.visible = true
+		_confirm("Quitter le jeu ?", "Ce jeu héberge des parties : en le quittant, elles s'arrêtent pour tous les joueurs.", "Quitter le jeu", func(): Online.quit_game())
 	else:
 		Online.quit_game()
 
@@ -1581,7 +1639,7 @@ func _toast(text: String, error := false) -> void:
 			return
 	var p := PanelContainer.new()
 	p.set_meta("text", text)
-	var sb := _sb(Color("#10291f"), 12, Color(1, 1, 1, 0.16), 1)
+	var sb := _sb(Color("#10291f"), 12, _over(Color("#10291f"), Color(1, 1, 1, 0.16)), 1)
 	sb.shadow_color = Color(0, 0, 0, 0.4)
 	sb.shadow_size = 10
 	sb.shadow_offset = Vector2(0, 3)
@@ -1682,7 +1740,26 @@ func _on_message(msg: Dictionary) -> void:
 				chat_msgs = []
 				_forget_sent()
 				_render()
+		"closed":
+			# L'hôte a arrêté d'héberger, ou fermé son jeu : retour à l'accueil, sans essayer de se reconnecter.
+			if _is_local_host():
+				return # c'est ce jeu qui arrête
+			Net.disconnect_from_server()
+			connected = false
+			room = {}
+			game = {}
+			me = {}
+			chat_msgs = []
+			_forget_sent()
+			_render()
+			_render_conn()
+			_toast(L.tm(str(msg.get("message", ""))), true)
+			if autotest:
+				print("[autotest] hébergement arrêté par l'hôte : ", msg.get("message"))
+				_autotest_finish(0, "hébergement arrêté par l'hôte")
 		"left":
+			if autotest and stop_requested:
+				_stop_hosting_for_everyone.call_deferred()
 			room = {}
 			game = {}
 			me = {}
@@ -1982,6 +2059,24 @@ func _on_host() -> void:
 	if not was_running and Host.web_root == "":
 		_toast(_t("Client web introuvable : seuls les joueurs Godot pourront te rejoindre."), true)
 	_send_to(Host.local_ws_url(), {"t": "create", "name": n})
+
+
+## « Arrêter » (accueil) : d'autres joueurs encore connectés ? Confirmation d'abord.
+func _ask_stop_hosting() -> void:
+	if Host.is_running() and Host.mgr != null and Host.mgr.connected_count(client_id) > 0:
+		_confirm("Arrêter la partie ?", "D'autres joueurs sont encore connectés : ils seront renvoyés à l'accueil.", "Arrêter", _stop_hosting_for_everyone)
+	else:
+		_stop_hosting_for_everyone()
+
+
+## Prévient les joueurs encore connectés (leur jeu revient à l'accueil, sans se reconnecter), leur laisse le temps de
+## recevoir le message, puis arrête l'hébergement.
+func _stop_hosting_for_everyone() -> void:
+	if Host.is_running() and Host.mgr != null and Host.mgr.notify_closed("L'hôte a arrêté la partie.") > 0:
+		await get_tree().create_timer(0.8).timeout
+	_on_stop_hosting()
+	if autotest and stop_requested:
+		_autotest_finish(0, "hébergement arrêté")
 
 
 func _on_stop_hosting() -> void:
@@ -2454,7 +2549,7 @@ func _render_games() -> void:
 ## Une partie publique dans la liste : hôte, joueurs, règles, et le bouton pour la rejoindre.
 func _game_row(g: Dictionary) -> Control:
 	var p := PanelContainer.new()
-	var sb := _sb(Color(1, 1, 1, 0.05), 10, Color(1, 1, 1, 0.08), 1)
+	var sb := _sb(_over(_games_bg(), Color(1, 1, 1, 0.05)), 10, _over(_games_bg(), Color(1, 1, 1, 0.08)), 1)
 	sb.set_content_margin_all(8)
 	p.add_theme_stylebox_override("panel", sb)
 	var h := HBoxContainer.new()
@@ -2537,7 +2632,8 @@ func _render_seats(seats: Array, host: bool) -> void:
 		panel.custom_minimum_size = Vector2(0, 96)
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var you: bool = st.get("isYou", false)
-		var sb := _sb(Color(col, 0.08 if kind == "empty" else 0.2), 14, D.GOLD if you else Color(col, 0.6), 3 if you else 2)
+		# Couleurs opaques (les places sont posées sur le fond de l'écran) : coins nets.
+		var sb := _sb(_over(BG_COLOR, Color(col, 0.08 if kind == "empty" else 0.2)), 14, D.GOLD if you else _over(BG_COLOR, Color(col, 0.6)), 3 if you else 2)
 		sb.set_content_margin_all(10)
 		panel.add_theme_stylebox_override("panel", sb)
 		var v := VBoxContainer.new()
@@ -2918,6 +3014,12 @@ func _render_prompt() -> void:
 	if phase == "over":
 		var w := _int(game.get("winner"))
 		html = _t("Victoire de l'équipe {0} & {1} !", [_who(w), _who(w + 2)])
+		# Fenêtre de fin fermée pour regarder le plateau (« Voir le plateau ») : on peut quand même relancer d'ici.
+		if room.get("youAreHost", false):
+			btns.append([_t("Rejouer"), func(): Net.send_msg({"t": "start"}), true])
+			btns.append([_t("Retour au salon"), func(): Net.send_msg({"t": "to_lobby"}), false])
+		else:
+			html += " " + _t("L'hôte peut relancer une partie.")
 	elif seat < 0:
 		html = _t("Échange des cartes entre partenaires… puis {0} commence.", [_who(_starter())]) if phase == "exchange" else _t("Au tour de {0}…", [_who(turn)])
 	elif phase == "exchange":
@@ -3316,6 +3418,11 @@ func _autotest_step() -> void:
 		print("[autotest] Quitter puis nouvelle partie, sans arrêter l'hébergement")
 		Net.send_msg({"t": "leave"})
 		return
+	if autotest_stop_after > 0 and not stop_requested and autotest_moves >= autotest_stop_after:
+		stop_requested = true
+		print("[autotest] l'hôte retourne à l'accueil puis arrête l'hébergement")
+		Net.send_msg({"t": "leave"})
+		return
 	if autotest_moves >= autotest_limit:
 		await get_tree().create_timer(2.0).timeout
 		_autotest_finish(0, "%d coups joués" % autotest_moves)
@@ -3543,6 +3650,8 @@ func _tour_end() -> void:
 	win_closed_for = ""
 	_render()
 	await _tour_shot("21-fin-de-partie")
+	_close_win() # « Voir le plateau » : la ligne d'aide garde de quoi relancer
+	await _tour_shot("21b-fin-voir-plateau")
 	room["status"] = "lobby"
 	_render()
 	print("[autotest] retour au salon : fenêtre de fin de partie %s" % ("encore affichée" if win_overlay.visible else "fermée"))
@@ -3554,9 +3663,9 @@ func _tour_end() -> void:
 		me = {}
 		_render()
 		_on_quit_game()
-		print("[autotest] quitter le jeu pendant l'hébergement : %s" % ("confirmation demandée" if quit_overlay.visible else "aucune confirmation"))
+		print("[autotest] quitter le jeu pendant l'hébergement : %s" % ("confirmation demandée" if confirm_overlay.visible else "aucune confirmation"))
 		await _tour_shot("23-quitter-le-jeu")
-		quit_overlay.visible = false
+		confirm_overlay.visible = false
 
 
 ## Visite : amène la vraie souris sur un point du plateau (et clique), comme un joueur.
@@ -3604,6 +3713,11 @@ func _autotest_finish(code: int, why: String) -> void:
 		board.set_marks({})
 		board.set_pawns([[0, -1, -1, -1], [18, -1, -1, -1], [36, -1, -1, -1], [54, -1, -1, -1]], fr)
 		await _tour_shot("11-pions-proteges")
+		# Maisons pleines et étiquettes sous les noms (« joue Jaune »…) : elles ne passent plus sous les pions rentrés.
+		var home4 := [100, 101, 102, 103]
+		board.set_pawns([home4, home4, home4, home4], [[false, false, false, false], [false, false, false, false], [false, false, false, false], [false, false, false, false]])
+		board.set_info(["Ginette", "Gaston", "Snametr", "Réjean"], [_t("joue {0}", [_t("Jaune")]), _t("commence"), _t("joue {0}", [_t("Rouge")]), _t("pilote auto")], -1)
+		await _tour_shot("11c-etiquettes")
 		board.show_banner("À toi de jouer !", "Ginette t'a donné : Roi")
 		await get_tree().create_timer(0.5).timeout
 		await _tour_shot("12-bandeau")

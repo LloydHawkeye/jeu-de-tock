@@ -184,6 +184,19 @@ function onMessage(msg) {
       }
       toast(msgOf(msg.m, msg.message), 'error');
       break;
+    case 'closed':
+      // L'hôte a arrêté d'héberger, ou fermé son jeu : retour à l'accueil, sans essayer de se reconnecter.
+      net.stop();
+      S.connected = false;
+      S.closedMsg = msg.message || '';
+      S.room = S.game = S.me = null;
+      S.chat = [];
+      forgetSent();
+      history.replaceState(null, '', urlFor(null));
+      render();
+      renderConn();
+      toast(msgOf(null, msg.message), 'error');
+      break;
     case 'left':
       S.room = S.game = S.me = null;
       S.chat = [];
@@ -331,12 +344,12 @@ document.addEventListener('visibilitychange', () => {
 
 // ======================================================================== rappel « c'est ton tour »
 /**
- * Rappel quand c'est à moi de jouer (ou de donner ma carte) depuis 10 s : le son du tour, la ligne d'aide qui
+ * Rappel quand c'est à moi de jouer (ou de donner ma carte) depuis 20 s : le son du tour, la ligne d'aide qui
  * pulse, et le titre de l'onglet s'il est caché. La ligne pulse jusqu'à ce que je joue (bouger la souris ne
  * l'efface pas : je ne l'ai peut-être pas vue). Le son revient toutes les 30 s, seulement si je n'ai touché à
  * rien depuis le rappel précédent (sans doute loin de l'écran).
  */
-const nudge = { firstMs: 10_000, repeatMs: 30_000, since: 0, lastActivity: Date.now(), last: 0, count: 0, waiting: false };
+const nudge = { firstMs: 20_000, repeatMs: 30_000, since: 0, lastActivity: Date.now(), last: 0, count: 0, waiting: false };
 
 /** C'est à moi : jouer (mon tour, ou la suite de mon 7), ou donner ma carte à mon partenaire. */
 function waitingForMe() {
@@ -470,7 +483,7 @@ function render() {
 
 function renderConn() {
   const el = $('#conn-status');
-  el.textContent = S.connected ? t('Connecté au serveur') : t('Connexion au serveur…');
+  el.textContent = S.connected ? t('Connecté au serveur') : S.closedMsg ? tm(S.closedMsg) : t('Connexion au serveur…');
   el.className = `conn ${S.connected ? 'ok' : 'ko'}`;
   $('#btn-create').disabled = !S.connected;
   $('#btn-join').disabled = !S.connected;
@@ -829,6 +842,11 @@ function renderPrompt() {
 
   if (g.phase === 'over') {
     html = t("Victoire de l'équipe {0} &amp; {1} !", who(g.winner), who(g.winner + 2));
+    // Fenêtre de fin fermée pour regarder le plateau (« Voir le plateau ») : on peut quand même relancer d'ici.
+    if (S.room.youAreHost) {
+      add(t('Rejouer'), () => send({ t: 'start' }), 'primary');
+      add(t('Retour au salon'), () => send({ t: 'to_lobby' }));
+    } else html += ' ' + t("L'hôte peut relancer une partie.");
   } else if (seat === null) {
     html = g.phase === 'exchange' ? t('Échange des cartes entre partenaires… puis {0} commence.', who(starter())) : t('Au tour de {0}…', who(g.turn));
   } else if (g.phase === 'exchange') {

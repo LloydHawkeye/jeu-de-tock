@@ -44,7 +44,7 @@ enabled=PackedStringArray("res://addons/tock_export/plugin.cfg")
 
 [gui]
 
-theme/default_font_antialiasing=2
+theme/default_font_antialiasing=1
 
 [rendering]
 

@@ -336,7 +336,8 @@ export class Board {
       t.textContent = short;
       const sub = this.info.subs[s];
       if (sub) {
-        const u = el('text', { x: lx, y: ly + 38, 'text-anchor': 'middle', class: 'seat-sub' }, g);
+        // Du côté du centre du plateau : pour les joueurs du bas, en dessous, elle tombait sur leur maison (pions rentrés).
+        const u = el('text', { x: lx, y: ly < 500 ? ly + 38 : ly - 38, 'text-anchor': 'middle', class: 'seat-sub' }, g);
         u.textContent = sub;
       }
       this.pads?.[s]?.classList.toggle('active', active);

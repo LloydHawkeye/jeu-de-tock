@@ -408,5 +408,9 @@
   "Règles du Tock": "Tock rules",
   "Aucune partie trouvée.": "No games found.",
   "Partie privée": "Private game",
-  "Cochée : seuls ceux à qui tu donnes le code peuvent rejoindre la partie.\nSinon, elle est publique : elle apparaît dans la liste des parties, et tout le monde peut la rejoindre.": "Ticked: only the people you give the code to can join the game.\nOtherwise it is public: it shows up in the games list, and anyone can join it."
+  "Cochée : seuls ceux à qui tu donnes le code peuvent rejoindre la partie.\nSinon, elle est publique : elle apparaît dans la liste des parties, et tout le monde peut la rejoindre.": "Ticked: only the people you give the code to can join the game.\nOtherwise it is public: it shows up in the games list, and anyone can join it.",
+  "Arrêter la partie ?": "Stop the game?",
+  "D'autres joueurs sont encore connectés : ils seront renvoyés à l'accueil.": "Other players are still connected: they will be sent back to the home screen.",
+  "L'hôte a arrêté la partie.": "The host stopped the game.",
+  "L'hôte a fermé le jeu.": "The host closed the game."
 }

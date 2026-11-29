@@ -557,6 +557,11 @@ func quit_game(exit_code := 0) -> void:
 	if _quitting:
 		return
 	_quitting = true
+	# Les joueurs encore connectés sont prévenus (leur jeu revient à l'accueil) avant que tout s'arrête.
+	var notified := 0
+	if Host.is_running() and Host.mgr != null:
+		notified = Host.mgr.notify_closed("L'hôte a fermé le jeu.")
+	var t_quit := Time.get_ticks_msec()
 	if backend != null and ad_lobby != null:
 		var l = ad_lobby
 		ad_lobby = null
@@ -569,6 +574,8 @@ func quit_game(exit_code := 0) -> void:
 		var t0 := Time.get_ticks_msec()
 		while not done[0] and Time.get_ticks_msec() - t0 < 2000:
 			await get_tree().process_frame
+	while notified > 0 and Time.get_ticks_msec() - t_quit < 800:
+		await get_tree().process_frame # le temps que le message parte
 	host_stop()
 	client_close()
 	get_tree().quit(exit_code)
