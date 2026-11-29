@@ -57,6 +57,8 @@ Dans Godot, **Projet > Exporter…**, préréglage **« Windows Desktop »**, pu
 & "C:\chemin\vers\Godot_v4.6-stable_win64_console.exe" --headless --path godot --export-release "Windows Desktop" ../build/itch/Tock.exe
 ```
 
+L'icône du jeu est `godot/icon.png` (fenêtre et barre des tâches) et `godot/icon.ico` (l'exe : Godot 4.6 l'y met lui-même à l'export, sans outil à installer) ; l'écran de démarrage est `godot/splash.png`. Rendu du plateau seul, par exemple comme modèle d'illustration : `godot --path godot res://tests/board_render.tscn -- --out=plateau.png`.
+
 Il faut les modèles d'export de Godot 4.6, à installer une fois depuis le menu **Éditeur** de Godot. L'exe n'est pas signé : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur » ; cliquer sur « Informations complémentaires » puis « Exécuter quand même ». Après une modification du jeu, il faut refaire l'export.
 
 ### Avec le serveur Node (version web seule)

@@ -38,6 +38,7 @@ var fresh: Array = []
 var names: Array = ["", "", "", ""]
 var subs: Array = ["", "", "", ""]
 var turn := -1
+var show_labels := true # étiquettes des joueurs (sans elles : rendu du plateau seul, tests/board_render.tscn)
 var marks: Dictionary = {}
 
 var _disp: Array = []
@@ -618,7 +619,7 @@ func _draw() -> void:
 		_poly(PackedVector2Array([ap + ad * 12.0, ap - ad * 9.0 + pp * 11.0, ap - ad * 9.0 - pp * 11.0]), INK)
 
 	# Étiquettes des joueurs
-	for s in D.SEATS:
+	for s in (D.SEATS if show_labels else 0):
 		var lp := _rot(LABEL_PT, _quarter(s))
 		var nm: String = str(names[s]) if str(names[s]) != "" else D.L.t(D.SEAT_NAMES[s])
 		if nm.length() > 11:
