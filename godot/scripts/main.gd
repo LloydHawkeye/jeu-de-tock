@@ -74,6 +74,11 @@ var last_ts := 0.0
 var btn_resume: Button
 var leave_at := 0 # « Quitter » envoyé, pas encore confirmé
 var autopilot_at := {} # place → instant où un bot jouera pour ce joueur déconnecté
+var absent_banner: PanelContainer # « Ginette a perdu la connexion : un bot joue à sa place dans 24 s »
+var absent_text: Label
+var absent_button: Button
+var absent_seats: Array = []
+var top_spacer: Control
 var awaited_key := "" # ce qu'on attend (donne, phase, joueur) et depuis quand
 var awaited_since := 0
 var absent_tick := 0
@@ -442,8 +447,7 @@ func _check_answer() -> void:
 	# Compte à rebours d'un joueur absent, et bouton de l'hôte qui apparaît après un moment.
 	if now - absent_tick >= 1000:
 		absent_tick = now
-		if not _awaited_seats().is_empty() and (not autopilot_at.is_empty() or room.get("youAreHost", false)):
-			_render_prompt()
+		_render_absent()
 
 
 ## Places que la partie attend : celle du tour, ou celles qui n'ont pas donné leur carte.
@@ -460,14 +464,54 @@ func _awaited_seats() -> Array:
 	return [_int(game.get("turn"))] if game.get("phase") == "play" and game.get("turn") != null else []
 
 
-## Joueurs attendus qui ont perdu la connexion : ce qui va se passer (« un bot joue à sa place dans 24 s »).
-func _absent_note() -> String:
-	for s in _awaited_seats():
-		if autopilot_at.has(s):
-			var left := int(ceilf((int(autopilot_at[s]) - Time.get_ticks_msec()) / 1000.0))
-			if left > 0:
-				return " [color=#ffb4a8]%s[/color]" % _t("{0} n'est pas là : un bot joue à sa place dans {1} s.", [_seat_name(s), left])
-	return ""
+## Bandeau du joueur absent (d'abord celui qu'on attend) : ce qui se passe, et le bouton de l'hôte pour débloquer la table.
+func _render_absent() -> void:
+	if absent_banner == null:
+		return
+	var key := "%s:%s:%s" % [game.get("dealNo"), game.get("phase"), game.get("turn")]
+	if key != awaited_key:
+		awaited_key = key
+		awaited_since = Time.get_ticks_msec()
+	absent_seats = []
+	var late := -1 # joueur connecté, mais attendu depuis longtemps (hôte seulement)
+	var left := 0 # délai le plus court avant qu'un bot joue, parmi les absents attendus (sinon parmi tous)
+	var left_awaited := false
+	if room.get("status") == "playing" and not game.is_empty():
+		var awaited := _awaited_seats()
+		for s in D.SEATS:
+			var st: Dictionary = room["seats"][s]
+			if st.get("kind") != "human" or s == _seat():
+				continue
+			if not st.get("connected", true):
+				absent_seats.append(s)
+				var l := int(ceilf((int(autopilot_at.get(s, 0)) - Time.get_ticks_msec()) / 1000.0))
+				var aw: bool = awaited.has(s)
+				if l > 0 and (left == 0 or (aw and not left_awaited) or (aw == left_awaited and l < left)):
+					left = l
+					left_awaited = aw
+			elif late < 0 and room.get("youAreHost", false) and awaited.has(s) and Time.get_ticks_msec() - awaited_since > REPLACE_AFTER_MS:
+				late = s
+	var text := ""
+	if absent_seats.size() > 1:
+		text = _t("{0} joueurs absents · bot dans {1} s", [absent_seats.size(), left]) if left > 0 else _t("{0} joueurs absents · des bots jouent", [absent_seats.size()])
+	elif absent_seats.size() == 1:
+		var who := _seat_name(absent_seats[0])
+		if room["seats"][absent_seats[0]].get("left", false):
+			text = _t("{0} a quitté · bot dans {1} s", [who, left]) if left > 0 else _t("{0} a quitté · un bot joue", [who])
+		else:
+			text = _t("{0} : connexion perdue · bot dans {1} s", [who, left]) if left > 0 else _t("{0} : connexion perdue · un bot joue", [who])
+	elif late >= 0:
+		absent_seats = [late]
+		text = _t("{0} tarde à jouer", [_seat_name(late)])
+	absent_banner.visible = not absent_seats.is_empty()
+	top_spacer.visible = absent_seats.is_empty()
+	absent_button.visible = room.get("youAreHost", false)
+	# Sans bouton (invités) : même hauteur, et de la place à droite du texte.
+	var box: StyleBoxFlat = absent_banner.get_theme_stylebox("panel")
+	box.content_margin_right = 4.0 if absent_button.visible else 18.0
+	absent_button.text = "Remplacer par des bots" if absent_seats.size() > 1 else "Remplacer par un bot"
+	if absent_text.text != "⚠ " + text:
+		absent_text.text = "⚠ " + text
 
 
 ## C'est à moi : jouer (mon tour, ou la suite de mon 7), ou donner ma carte à mon partenaire.
@@ -1257,7 +1301,29 @@ func _build_game() -> Control:
 	top.add_child(game_code)
 	game_deal = _label("", 14, D.MUTED)
 	top.add_child(game_deal)
-	top.add_child(_spacer())
+	# Bandeau « Ginette a perdu la connexion… » : entre le code et les boutons, donc sans déplacer le plateau.
+	absent_banner = PanelContainer.new()
+	var ab := _sb(Color("#5a2d12"), 10, Color("#ff9f4a"), 2)
+	ab.set_content_margin_all(4)
+	ab.content_margin_left = 16
+	absent_banner.add_theme_stylebox_override("panel", ab)
+	absent_banner.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER # juste la place de son texte (court)
+	absent_banner.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var ah := HBoxContainer.new()
+	ah.add_theme_constant_override("separation", 10)
+	absent_banner.add_child(ah)
+	absent_text = _label("", 15, Color("#ffe3c4"))
+	absent_text.custom_minimum_size = Vector2(0, 34)
+	absent_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	absent_text.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	ah.add_child(absent_text)
+	absent_button = _button("Remplacer par un bot", func(): _ask_replace(absent_seats.duplicate()), true)
+	absent_button.add_theme_font_size_override("font_size", 14)
+	ah.add_child(absent_button)
+	absent_banner.visible = false
+	top.add_child(absent_banner)
+	top_spacer = _spacer()
+	top.add_child(top_spacer)
 	top.add_child(_button("Options", _show_options))
 	top.add_child(_button("Règles", _show_rules))
 	top.add_child(_button("Quitter", _on_leave_game))
@@ -1672,9 +1738,17 @@ func _where() -> String:
 	return "partie %s (%s), donne %s, %s, tour de la place %s, ma place %s, version %s" % [room.get("code", "?"), room.get("status", "?"), game.get("dealNo", "-"), game.get("phase", "-"), game.get("turn", "-"), _seat(), game.get("version", "-")]
 
 
-func _ask_replace(s: int) -> void:
-	var go := func(): Net.send_msg({"t": "replace_by_bot", "seat": s})
-	_confirm(_t("Remplacer {0} par un bot ?", [_seat_name(s)]), "Cette personne pourra reprendre sa place si elle revient.", "Remplacer", go)
+func _ask_replace(list: Array) -> void:
+	if list.is_empty():
+		return
+	var go := func():
+		for s in list:
+			# Revenu entre-temps : il garde sa place.
+			if room["seats"][s].get("kind") == "human" and (list.size() == 1 or not room["seats"][s].get("connected", true)):
+				Net.send_msg({"t": "replace_by_bot", "seat": s})
+	var title := _t("Remplacer {0} par un bot ?", [_seat_name(list[0])]) if list.size() == 1 else _t("Remplacer {0} joueurs par des bots ?", [list.size()])
+	var sub := _t("Cette personne pourra reprendre sa place si elle revient.") if list.size() == 1 else _t("Ces personnes pourront reprendre leur place si elles reviennent.")
+	_confirm(title, sub, "Remplacer", go)
 
 
 ## Quand ce jeu héberge, confirmation d'abord : les parties s'arrêtent pour tout le monde (les joueurs encore
@@ -3023,6 +3097,7 @@ func _render_game() -> void:
 
 func _render_players() -> void:
 	_clear(players_box)
+	_render_absent()
 	var seats: Array = room.get("seats", [])
 	var counts: Array = game.get("handCounts", [0, 0, 0, 0])
 	var exchanged: Array = game.get("exchanged", [false, false, false, false])
@@ -3070,6 +3145,18 @@ func _render_players() -> void:
 			var il := _label(" · ".join(PackedStringArray(tags)), 12, D.MUTED)
 			il.clip_text = true
 			col.add_child(il)
+			if st.get("kind") == "human" and not st.get("connected", true):
+				il.add_theme_color_override("font_color", Color("#ffb066"))
+				sb.border_color = Color("#ff9f4a")
+				sb.set_border_width_all(1)
+			# Spectateur (revenu après avoir été remplacé, par exemple) : il peut prendre la place d'un bot.
+			if _seat() < 0 and room.get("status") == "playing" and (st.get("kind") == "bot" or st.get("left", false)):
+				var bs: int = s
+				var bt := _button("Jouer ici", func(): Net.send_msg({"t": "sit", "seat": bs}))
+				bt.tooltip_text = _t("Prendre la place de {0}", [_seat_name(s)])
+				bt.add_theme_font_size_override("font_size", 13)
+				bt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				h.add_child(bt)
 			players_box.add_child(row)
 
 
@@ -3300,27 +3387,6 @@ func _render_prompt() -> void:
 				if a.get("type") == "pass":
 					var pass_a: Dictionary = a
 					btns.append([_t("Rejouer plus tard"), func(): _act(pass_a), acts.size() == 1])
-	html += _absent_note()
-	# L'hôte peut toujours débloquer la table : remplacer par un bot un joueur déconnecté, ou attendu depuis longtemps.
-	var awaited := _awaited_seats()
-	var key := "%s:%s:%s" % [game.get("dealNo"), phase, turn]
-	if key != awaited_key:
-		awaited_key = key
-		awaited_since = Time.get_ticks_msec()
-	if room.get("youAreHost", false):
-		for s in awaited:
-			var st: Dictionary = room["seats"][s]
-			if st.get("kind") != "human" or s == seat:
-				continue
-			if not st.get("connected", true) or Time.get_ticks_msec() - awaited_since > REPLACE_AFTER_MS:
-				var rs: int = s
-				btns.append([_t("Remplacer {0} par un bot", [_seat_name(s)]), func(): _ask_replace(rs), false])
-	# Spectateur (revenu après avoir été remplacé, par exemple) : il peut prendre la place d'un bot.
-	if seat < 0 and room.get("status") == "playing":
-		for s in D.SEATS:
-			if room["seats"][s].get("kind") == "bot" or room["seats"][s].get("left", false):
-				var bs: int = s
-				btns.append([_t("Prendre la place de {0}", [_seat_name(s)]), func(): Net.send_msg({"t": "sit", "seat": bs}), false])
 	if prompt_label.text != html:
 		prompt_label.text = html
 	var sig := ""
