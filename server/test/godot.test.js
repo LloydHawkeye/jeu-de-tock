@@ -34,6 +34,10 @@ test('Godot : lecture des liens d’invitation collés', { skip }, () => {
   assert.match(runGodotScript('res://tests/address_check.gd'), / 0 erreur\(s\)/);
 });
 
+test('Godot : textes légaux lus et découpés (français et anglais)', { skip }, () => {
+  assert.match(runGodotScript('res://tests/legal_check.gd'), / 0 erreur\(s\)/);
+});
+
 /**
  * Jeu en ligne par Epic Online Services : il faut Internet, l'extension EOSG et les identifiants du jeu
  * (godot/scripts/online/eos_credentials.gd). Lancés seulement avec TOCK_EOS=1 en plus de GODOT.

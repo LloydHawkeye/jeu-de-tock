@@ -1,8 +1,6 @@
 # Politique de confidentialité — Tock! (Privacy policy below)
 
-*Dernière mise à jour : 29 novembre 2026*
-
-> Modèle préparé pour le jeu, à relire et compléter (les passages entre crochets). Ce n'est pas un avis juridique.
+*Dernière mise à jour : 30 novembre 2026*
 
 Tock! — Les petits chevaux canadiens (« le jeu ») est un jeu gratuit créé par LloydHawkeye (« je »). Cette page explique
 quelles données le jeu utilise, pourquoi, et qui les reçoit.
@@ -66,7 +64,7 @@ transmettrai la demande. Tes réglages s'effacent en supprimant le dossier indiq
 
 ## Contact
 
-[ton adresse e-mail de contact, ou : par un commentaire sur la page itch.io du jeu]
+Par un commentaire sur la page itch.io du jeu.
 
 Cette politique peut changer avec le jeu ; la date en haut de la page indique la dernière version.
 
@@ -74,7 +72,7 @@ Cette politique peut changer avec le jeu ; la date en haut de la page indique la
 
 # Privacy policy — Tock!
 
-*Last updated: November 29, 2026*
+*Last updated: November 30, 2026*
 
 Tock! — Card-Driven Ludo ("the game") is a free game made by LloydHawkeye ("I"). This page explains what data the game
 uses, why, and who receives it.
@@ -134,6 +132,6 @@ folder mentioned above.
 
 ## Contact
 
-[your contact email address, or: through a comment on the game's itch.io page]
+Through a comment on the game's itch.io page.
 
 This policy may change with the game; the date at the top of the page shows the latest version.

@@ -8,8 +8,8 @@ Fichiers de ce dossier :
 | Fichier | Pour |
 |---|---|
 | [PAGE.md](PAGE.md) | réglages et textes de la page itch.io (français et anglais) |
-| [CONFIDENTIALITE.md](CONFIDENTIALITE.md) | politique de confidentialité (français et anglais), à compléter : contact |
-| [CLUF.md](CLUF.md) | contrat de licence utilisateur final (français et anglais), à compléter : contact, droit applicable |
+| [CONFIDENTIALITE.md](CONFIDENTIALITE.md) | politique de confidentialité (français et anglais) |
+| [CLUF.md](CLUF.md) | contrat de licence utilisateur final (français et anglais) |
 | [LISEZMOI.txt](LISEZMOI.txt) | mode d'emploi glissé dans le dossier du jeu envoyé sur itch.io |
 
 ## 1. Portail Epic (dev.epicgames.com/portal) : ce qui est fait, ce qui reste
@@ -24,11 +24,10 @@ marque ni de formulaire de confidentialité à remplir chez Epic.
 
 ## 2. Textes légaux
 
-1. Complète les crochets de [CONFIDENTIALITE.md](CONFIDENTIALITE.md) et [CLUF.md](CLUF.md) : contact (une adresse
-   e-mail créée pour le jeu évite de donner la tienne), et le droit applicable dans le contrat de licence.
-2. Mets-les en ligne. Le plus simple : à la fin de la description de la page itch.io, sous le titre « Privacy policy
-   / License agreement » (la page accepte les longs textes). Autre possibilité : si le dépôt GitHub est public, les
-   liens vers ces deux fichiers. Remplace ensuite les deux lignes « <lien vers …> » de la description.
+1. [CONFIDENTIALITE.md](CONFIDENTIALITE.md) et [CLUF.md](CLUF.md) sont complets (modèles à relire, pas un avis
+   juridique) : contact par les commentaires de la page itch.io (à garder activés), droit français.
+2. Ils sont dans le jeu (**Crédits > Confidentialité et licence**) : l'export les y copie. La page itch.io n'en donne
+   qu'un résumé, replié. Après une modification de ces fichiers, il faut refaire l'export.
 
 ## 3. La page itch.io
 

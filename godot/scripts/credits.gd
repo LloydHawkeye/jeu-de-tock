@@ -5,6 +5,8 @@ extends RefCounted
 
 const AUTHOR := "LloydHawkeye"
 
+const LEGAL_FILES := ["CONFIDENTIALITE.md", "CLUF.md"]
+
 const EOSG_LICENSE := """MIT License
 
 Copyright (c) 2022 Delano Lourenco
@@ -69,6 +71,59 @@ static func all_licenses() -> String:
 	for k in lic:
 		out.append("[b]%s[/b]\n%s" % [_esc(str(k)), _esc(str(lic[k]))])
 	return "\n\n".join(out)
+
+
+## Politique de confidentialité et contrat de licence dans la langue `l` : sections [titre, texte BBCode]. Les textes
+## sont ceux du dossier itch/ du dépôt, que l'export copie dans le jeu (addons/tock_export) : une seule version à tenir.
+static func legal_sections(l: String) -> Array:
+	var out := []
+	for f in LEGAL_FILES:
+		var text := _legal_text(f)
+		# Chaque fichier contient le texte français, une ligne « --- », puis le texte anglais.
+		var halves := text.split("\n---\n")
+		if halves.size() == 2:
+			out.append_array(_md_sections(halves[1 if l == "en" else 0]))
+	return out
+
+
+static func _legal_text(file: String) -> String:
+	for dir in ["res://legal", ProjectSettings.globalize_path("res://").path_join("../itch").simplify_path()]:
+		if FileAccess.file_exists(dir.path_join(file)):
+			return FileAccess.get_file_as_string(dir.path_join(file)).replace("\r\n", "\n")
+	return ""
+
+
+## Markdown simple (titres, paragraphes, listes, gras, italique) → sections [titre, texte BBCode].
+static func _md_sections(md: String) -> Array:
+	var out := []
+	var item := RegEx.create_from_string("^(- |\\d+\\. )")
+	var title := ""
+	var blocks := PackedStringArray()
+	var new_block := true
+	for raw in md.strip_edges().split("\n"):
+		var line := raw.strip_edges()
+		if line.begins_with("#"):
+			if title != "":
+				out.append([title, _md_inline("\n".join(blocks))])
+			title = line.lstrip("#").strip_edges().get_slice(" (", 0)
+			blocks = PackedStringArray()
+			new_block = true
+		elif line == "":
+			new_block = true
+		elif new_block or item.search(line) != null:
+			blocks.append("• " + line.substr(2) if line.begins_with("- ") else line)
+			new_block = false
+		else:
+			blocks[blocks.size() - 1] += " " + line
+	if title != "":
+		out.append([title, _md_inline("\n".join(blocks))])
+	return out
+
+
+static func _md_inline(s: String) -> String:
+	s = _esc(s).replace("`", "")
+	s = RegEx.create_from_string("\\*\\*(.+?)\\*\\*").sub(s, "[b]$1[/b]", true)
+	return RegEx.create_from_string("\\*(.+?)\\*").sub(s, "[i]$1[/i]", true)
 
 
 ## Années du copyright de FreeType, telles que Godot les donne (« 1996-2025 »).

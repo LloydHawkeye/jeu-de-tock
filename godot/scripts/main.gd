@@ -162,6 +162,9 @@ var credits_overlay: Control
 var credits_panel: PanelContainer
 var credits_body: VBoxContainer
 var credits_scroll: ScrollContainer
+var credits_title: Label
+var credits_legal := false # la fenêtre montre la confidentialité et le contrat de licence
+var btn_legal: Button
 var lobby_kind: Label # « Partie en ligne publique — code… » au-dessus du code, dans le salon
 var lobby_code: Label
 var lobby_seats: GridContainer
@@ -259,6 +262,10 @@ func _ready() -> void:
 			options_overlay.visible = false
 			_show_credits()
 			await _tour_shot("1c-credits")
+			_show_credits(true)
+			await _tour_shot("1e-confidentialite")
+			credits_scroll.scroll_vertical = 100000
+			await _tour_shot("1f-licence")
 			credits_overlay.visible = false
 			if Online.available() and (autotest_online_host != "" or autotest_online_join != ""):
 				# Accueil connecté à Epic, avec la liste des parties publiques.
@@ -931,7 +938,7 @@ func _build_home() -> Control:
 	var foot := HBoxContainer.new()
 	foot.add_child(_button("Règles du jeu", _show_rules))
 	foot.add_child(_button("Options", _show_options))
-	foot.add_child(_button("Crédits", _show_credits))
+	foot.add_child(_button("Crédits", func(): _show_credits()))
 	foot.add_child(_spacer())
 	var quit := _button("Quitter le jeu", _on_quit_game)
 	quit.tooltip_text = "Fermer le jeu (Alt+F4)"
@@ -1582,8 +1589,11 @@ func _build_credits_overlay() -> void:
 	p.add_child(v)
 	var head := HBoxContainer.new()
 	v.add_child(head)
-	head.add_child(_label("Crédits", 22, D.GOLD_LIGHT))
+	credits_title = _label("Crédits", 22, D.GOLD_LIGHT)
+	head.add_child(credits_title)
 	head.add_child(_spacer())
+	btn_legal = _button("Confidentialité et licence", func(): _show_credits(not credits_legal))
+	head.add_child(btn_legal)
 	head.add_child(_button("Fermer", func(): credits_overlay.visible = false))
 	var line := ColorRect.new()
 	line.color = Color(1, 1, 1, 0.12)
@@ -1600,7 +1610,8 @@ func _build_credits_overlay() -> void:
 	add_child(credits_overlay)
 
 
-func _show_credits() -> void:
+func _show_credits(legal := false) -> void:
+	credits_legal = legal
 	credits_panel.custom_minimum_size = Vector2(760, maxf(420.0, get_viewport().get_visible_rect().size.y - 70.0))
 	_fill_credits()
 	credits_scroll.scroll_vertical = 0
@@ -1609,6 +1620,12 @@ func _show_credits() -> void:
 
 func _fill_credits() -> void:
 	_clear(credits_body)
+	credits_title.text = "Confidentialité et licence" if credits_legal else "Crédits"
+	btn_legal.text = "Retour aux crédits" if credits_legal else "Confidentialité et licence"
+	if credits_legal:
+		for s in Credits.legal_sections(L.lang):
+			_rules_section(credits_body, s[0], s[1])
+		return
 	for s in Credits.sections(L.lang):
 		_rules_section(credits_body, s[0], s[1])
 	# Toutes les licences des composants de Godot : longues, affichées seulement sur demande.

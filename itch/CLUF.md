@@ -1,10 +1,6 @@
 # Contrat de licence utilisateur final — Tock! (End-user license agreement below)
 
-*Dernière mise à jour : 29 novembre 2026*
-
-> Modèle préparé pour le jeu, à relire et compléter (les passages entre crochets). Ce n'est pas un avis juridique.
-> Il reprend ce que les conditions d'Epic Online Services demandent aux jeux qui l'utilisent : un contrat passé entre
-> le joueur et le développeur, dans lequel Epic n'engage ni garantie ni responsabilité.
+*Dernière mise à jour : 30 novembre 2026*
 
 En installant ou en utilisant Tock! — Les petits chevaux canadiens (« le jeu »), tu acceptes ce contrat. Sinon,
 n'utilise pas le jeu.
@@ -43,10 +39,9 @@ n'utilise pas le jeu.
 
 10. **Changements.** Ce contrat peut évoluer avec le jeu ; la date en haut de la page indique la dernière version.
 
-11. **Droit applicable.** [À compléter : le droit de ton pays de résidence, par exemple « Ce contrat est soumis au
-    droit français ».]
+11. **Droit applicable.** Ce contrat est soumis au droit français.
 
-Contact : [ton adresse e-mail de contact, ou : par un commentaire sur la page itch.io du jeu]
+Contact : par un commentaire sur la page itch.io du jeu.
 
 Epic, Epic Games, Epic Online Services et leurs logos sont des marques commerciales ou déposées d'Epic Games, Inc.
 aux États-Unis et ailleurs.
@@ -55,7 +50,7 @@ aux États-Unis et ailleurs.
 
 # End-user license agreement — Tock!
 
-*Last updated: November 29, 2026*
+*Last updated: November 30, 2026*
 
 By installing or using Tock! — Card-Driven Ludo ("the game"), you accept this agreement. If you don't, don't use
 the game.
@@ -94,10 +89,9 @@ the game.
 
 10. **Changes.** This agreement may change with the game; the date at the top of the page shows the latest version.
 
-11. **Governing law.** [To complete: the law of your country of residence, for example "This agreement is governed by
-    French law".]
+11. **Governing law.** This agreement is governed by French law.
 
-Contact: [your contact email address, or: through a comment on the game's itch.io page]
+Contact: through a comment on the game's itch.io page.
 
 Epic, Epic Games, Epic Online Services and their logos are trademarks or registered trademarks of Epic Games, Inc.
 in the United States of America and elsewhere.
