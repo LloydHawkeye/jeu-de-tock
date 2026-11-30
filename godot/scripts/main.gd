@@ -215,6 +215,7 @@ var autotest_stop_after := 0 # --stop-after=N : l'hôte retourne à l'accueil pu
 var stop_requested := false
 var autotest_leave_lobby := false # --leave-lobby : l'hôte clique « Quitter » dans son salon (test)
 var leave_requested := false
+var autotest_check_lang := false # --check-lang : changer de langue pendant la partie change les cartes (test)
 var toasts: VBoxContainer
 
 
@@ -562,6 +563,8 @@ func _parse_args() -> void:
 			autotest_online_host = "private" if a == "--online-host=private" else "public"
 		elif a.begins_with("--online-join="):
 			autotest_online_join = a.substr(14).to_upper()
+		elif a == "--check-lang":
+			autotest_check_lang = true
 		elif a == "--leave-lobby":
 			autotest_leave_lobby = true
 		elif a.begins_with("--stop-after="):
@@ -2538,7 +2541,7 @@ func _render_online() -> void:
 func _render_games() -> void:
 	if games_box == null:
 		return
-	if _same_sig(games_box, str([L.lang, Online.state, Online.games, Online.listing, Online.error, online_busy])):
+	if _same_sig(games_box, str([Online.state, Online.games, Online.listing, Online.error, online_busy])):
 		return
 	_clear(games_box)
 	var note := ""
@@ -2625,6 +2628,7 @@ static func _short_host(url: String) -> String:
 ## version). On ne le redessine alors pas : un état reçu pendant un clic (un autre joueur qui donne sa carte,
 ## par exemple) ne détruit plus le bouton entre l'appui et le relâchement, ce qui faisait perdre le clic.
 func _same_sig(node: Node, sig: String) -> bool:
+	sig = L.lang + "|" + sig # langue changée en cours de partie : tout est redessiné (cartes, boutons)
 	if node.get_child_count() > 0 and str(node.get_meta("sig", "")) == sig:
 		return true
 	node.set_meta("sig", sig)
@@ -3363,6 +3367,9 @@ func _autotest_step() -> void:
 	var acts := _actions().filter(func(x): return x.get("type") != "seven_cancel")
 	if acts.is_empty():
 		return
+	if autotest_check_lang:
+		_check_lang_switch()
+		return
 	# Visite (--nudge-ms) : le rappel « c'est ton tour » apparaît, et reste malgré un geste (jusqu'au coup).
 	if tour_dir != "" and not tour_done.has("rappel-tour") and nudge_first_ms < 10000:
 		tour_busy = true
@@ -3430,6 +3437,26 @@ func _autotest_step() -> void:
 	if autotest_moves >= autotest_limit:
 		await get_tree().create_timer(2.0).timeout
 		_autotest_finish(0, "%d coups joués" % autotest_moves)
+
+
+## Test --check-lang : à mon tour, je passe à l'autre langue ; chaque carte de la main doit suivre (image et aide).
+func _check_lang_switch() -> void:
+	autotest_check_lang = false
+	var before := []
+	for cv in hand_box.get_children():
+		before.append([cv.texture, cv.tooltip_text])
+	var first := L.lang
+	_apply_lang("en" if first == "fr" else "fr")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var old := 0
+	var k := 0
+	for cv in hand_box.get_children():
+		if cv.texture == null or cv.texture != _texture_for(cv.card_id) or cv.texture == before[k][0] or cv.tooltip_text == before[k][1]:
+			old += 1
+		k += 1
+	print("[autotest] langue %s → %s : %d carte(s), %d restée(s) dans l'ancienne" % [first, L.lang, k, old])
+	_autotest_finish(0 if k > 0 and old == 0 else 1, "langue changée en partie")
 
 
 ## Test --leave-lobby : 3 s après « Quitter », on doit être à l'accueil, sans salon fantôme.

@@ -38,6 +38,15 @@ test('Godot : textes légaux lus et découpés (français et anglais)', { skip }
   assert.match(runGodotScript('res://tests/legal_check.gd'), / 0 erreur\(s\)/);
 });
 
+test('Godot : changer de langue en cours de partie change les cartes de la main', { skip, timeout: 120_000 }, () => {
+  const out = execFileSync(GODOT, ['--headless', '--path', project, '--', '--autotest', '--host', '--lang=fr', '--bot-delay=1', '--check-lang'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 110_000,
+  });
+  assert.match(out, /fin \(0\) : langue changée en partie/, out.slice(-2000));
+});
+
 /**
  * Jeu en ligne par Epic Online Services : il faut Internet, l'extension EOSG et les identifiants du jeu
  * (godot/scripts/online/eos_credentials.gd). Lancés seulement avec TOCK_EOS=1 en plus de GODOT.
