@@ -27,7 +27,7 @@ var clients := {}
 var bot_delay := 1100
 var seven_step_delay := 900
 var exchange_delay := 700
-var grace_ms := 20000
+var grace_ms := 30000 # délai pour revenir avant que le pilote automatique joue à la place d'un joueur déconnecté
 var room_ttl_ms := 30 * 60 * 1000
 ## Adresses du réseau local, à afficher pour inviter des amis.
 var lan_urls: Array = []

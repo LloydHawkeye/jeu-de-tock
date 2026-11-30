@@ -83,7 +83,7 @@ Ferme la fenêtre noire pour tout arrêter. En ligne de commande : `cd server`, 
   - **jouer avec 2 jokers** (non par défaut). Un joker sort un pion ou avance de 18, puis le joueur pioche une carte et peut rejouer tout de suite, ou plus tard (bouton « Rejouer plus tard ») ;
   - **le Valet peut échanger deux de ses propres pions** (non par défaut). Rien ne bouge, ses pions étant identiques : ça revient à passer son tour avec un Valet (bouton « Échanger deux de mes pions »).
 - **Rappel « c'est ton tour »** : 20 secondes après le début de ton tour (ou de l'échange), le son du tour retentit et la ligne d'aide pulse, jusqu'à ce que tu joues. Le son revient toutes les 30 secondes seulement si tu ne touches à rien (sans doute loin de l'écran). Si le jeu n'est pas au premier plan, l'onglet (web) ou la barre des tâches (Godot) le signale aussi.
-- **Déconnexion** : on garde sa place. Après 20 secondes, un pilote automatique joue à sa place jusqu'à son retour. Côté web, un simple rafraîchissement ramène dans la partie, et le bouton « Reprendre la partie » sert si l'onglet a été fermé.
+- **Déconnexion ou départ** : la place attend son joueur. Il a 30 secondes pour revenir (le compte à rebours s'affiche quand c'est à lui), puis un pilote automatique joue jusqu'à son retour, même bien plus tard. Dans le jeu, l'accueil propose « Reprendre la partie » ; côté web, un simple rafraîchissement ramène dans la partie. En ligne, une coupure est vue en 10 secondes environ. L'hôte peut aussi remplacer par un bot un joueur déconnecté, ou attendu depuis 45 secondes : la table n'est jamais bloquée.
 - En cours de partie, un spectateur peut **prendre la place d'un bot**.
 - Il y a une discussion (chat) dans le salon et pendant la partie.
 

@@ -18,6 +18,7 @@ signal client_connected
 signal client_disconnected
 signal client_message(text: String)
 
+const Journal = preload("res://scripts/journal.gd")
 const BACKEND_PATH := "res://scripts/online/eos_backend.gd"
 const CREDS_PATH := "res://scripts/online/eos_credentials.gd"
 ## Version du jeu en ligne : les parties d'une autre version ne sont pas listées (messages différents).
@@ -27,6 +28,13 @@ const CHUNK := 1100
 const MAX_MESSAGE := 4 * 1024 * 1024
 const AD_EVERY_MS := 2500
 const CONNECT_TIMEOUT_MS := 25000
+## Contrôle de présence : chaque joueur envoie « ping » à l'hôte, qui répond « pong ». Plus aucun message pendant
+## SILENCE_MS : la connexion est tenue pour perdue (Epic met bien plus longtemps à signaler une coupure, ou ne la
+## signale qu'à l'un des deux). Le joueur se reconnecte ; chez l'hôte, son délai de retour commence.
+const PING_EVERY_MS := 2500
+const SILENCE_MS := 10000
+## Jeu figé (PC en veille, fenêtre bloquée) plus longtemps que ça : ce temps ne compte pas comme un silence de l'autre.
+const FRAME_GAP_MS := 1500
 ## Nom donné à Epic à la connexion (obligatoire) : pas celui du joueur, qui ne passe que par la partie.
 const LOGIN_NAME := "Tock"
 
@@ -56,6 +64,10 @@ var client_host := "" # identifiant Epic de l'hôte
 var _client_up := false
 var _client_since := 0
 var _client_buf := PackedByteArray()
+var _client_seen := 0 # dernier message de l'hôte
+var _client_ping_at := 0
+var _last_frame := 0
+var debug_mute_until := 0 # tests : rien n'est ni lu ni envoyé jusque-là (connexion muette)
 
 var _platform_ok := false
 ## Pairs P2P fermés, gardés jusqu'à la sortie du jeu : l'extension garde un simple pointeur vers chaque pair jusqu'à
@@ -72,6 +84,9 @@ class PeerConn:
 	## Venu par Internet : il peut rejoindre les parties de l'hôte, pas en créer chez lui.
 	var guest := true
 	var peer_id := 0
+	var puid := "" # identifiant Epic du joueur
+	var seen := 0 # dernier paquet reçu
+	var pings := false # ce joueur envoie des « ping » (jeu 1.2.0 ou plus récent) : son silence veut dire qu'il est coupé
 	var online: Node
 	var open := true
 	var buf := PackedByteArray()
@@ -80,8 +95,10 @@ class PeerConn:
 		return open
 
 	func send_text(text: String) -> void:
-		if open:
-			online.send_chunks(online.host_peer, peer_id, text)
+		if open and not online.send_chunks(online.host_peer, peer_id, text):
+			# Un message perdu laisserait ce joueur avec un état dépassé : on coupe, il se reconnecte et reçoit tout.
+			Journal.add("hôte : envoi impossible à un joueur")
+			online.drop_peer_later(peer_id)
 
 	## Ferme un peu plus tard : le dernier message (une erreur, souvent) a le temps de partir, et rooms.gd
 	## n'est pas rappelé pendant qu'il traite le message qui a demandé la fermeture.
@@ -156,6 +173,7 @@ func _start_async() -> void:
 	product_user_id = puid
 	state = "ready"
 	print("[en ligne] connecté à Epic Online Services")
+	Journal.add("connecté à Epic Online Services")
 	changed.emit()
 
 
@@ -163,6 +181,7 @@ func _fail(why: String) -> void:
 	state = "failed"
 	error = why.strip_edges()
 	printerr("[en ligne] ", error)
+	Journal.add("échec en ligne : " + error)
 	changed.emit()
 
 
@@ -249,6 +268,19 @@ func _on_host_peer_connected(id: int) -> void:
 	var c := PeerConn.new()
 	c.peer_id = id
 	c.online = self
+	c.seen = Time.get_ticks_msec()
+	Journal.add("hôte : un joueur arrive en P2P (%d connecté(s))" % (host_conns.size() + 1))
+	c.puid = str(host_peer.call("get_peer_user_id", id))
+	# Même joueur revenu avant qu'on ait su sa coupure : l'ancienne connexion est oubliée sans la fermer chez Epic, qui
+	# ne connaît qu'une connexion par joueur (la fermer couperait aussi la nouvelle).
+	for old_id in host_conns.keys():
+		var old: PeerConn = host_conns[old_id]
+		if old_id != id and c.puid != "" and old.puid == c.puid:
+			host_conns.erase(old_id)
+			old.open = false
+			Journal.add("hôte : même joueur revenu avant la fin de son ancienne connexion")
+			if Host.mgr != null:
+				Host.mgr.on_close(old)
 	host_conns[id] = c
 	if Host.mgr != null:
 		Host.mgr.on_open(c)
@@ -260,15 +292,32 @@ func _on_host_peer_disconnected(id: int) -> void:
 		return
 	host_conns.erase(id)
 	c.open = false
+	Journal.add("hôte : connexion P2P d'un joueur terminée (%d restant(s))" % host_conns.size())
 	if Host.mgr != null:
 		Host.mgr.on_close(c)
 
 
 func close_peer_later(id: int) -> void:
-	get_tree().create_timer(0.5).timeout.connect(func():
-		if host_peer != null and host_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
-			host_peer.disconnect_peer(id)
-		_on_host_peer_disconnected(id))
+	get_tree().create_timer(0.5).timeout.connect(func(): _drop_peer(id))
+
+
+func drop_peer_later(id: int) -> void:
+	_drop_peer.call_deferred(id) # pas pendant l'envoi ou le rappel de l'extension
+
+
+## Coupe un joueur : il peut revenir (son délai de retour commence, voir room.gd).
+func _drop_peer(id: int) -> void:
+	var c: PeerConn = host_conns.get(id)
+	if c == null:
+		return
+	_on_host_peer_disconnected(id)
+	if host_peer == null or host_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		return
+	for other in host_conns.values():
+		if c.puid != "" and other.puid == c.puid:
+			return # déjà revenu : fermer l'ancienne connexion couperait la nouvelle
+	if bool(host_peer.call("has_peer", id)):
+		host_peer.disconnect_peer(id)
 
 
 func _poll_host() -> void:
@@ -279,9 +328,19 @@ func _poll_host() -> void:
 		var c: PeerConn = host_conns.get(from)
 		if c == null or not c.open:
 			continue
+		c.seen = Time.get_ticks_msec()
 		var text = _join_chunk(c, pkt)
 		if text != null and Host.mgr != null:
+			if not c.pings and str(text).contains("\"t\":\"ping\""):
+				c.pings = true
 			Host.mgr.on_message(c, text)
+	var now := Time.get_ticks_msec()
+	for id in host_conns.keys():
+		var c2: PeerConn = host_conns[id]
+		if c2.pings and now - c2.seen > SILENCE_MS:
+			print("[en ligne] joueur muet depuis %d s : connexion coupée" % (SILENCE_MS / 1000))
+			Journal.add("hôte : joueur muet depuis %d s, connexion coupée" % (SILENCE_MS / 1000))
+			_drop_peer(id)
 
 
 # ------------------------------------------------------------------ annonce de la partie
@@ -471,6 +530,8 @@ func client_open(host_puid: String) -> bool:
 func _on_client_peer_connected(id: int, pid: int) -> void:
 	if id == 1 and client_peer != null and client_peer.get_instance_id() == pid and not _client_up:
 		_client_up = true
+		_client_seen = Time.get_ticks_msec()
+		_client_ping_at = 0
 		client_connected.emit()
 
 
@@ -507,12 +568,20 @@ func client_is_open() -> bool:
 
 
 func client_send(text: String) -> bool:
-	return client_is_open() and send_chunks(client_peer, 1, text)
+	if not client_is_open():
+		return false
+	if Time.get_ticks_msec() < debug_mute_until:
+		return true
+	if send_chunks(client_peer, 1, text):
+		return true
+	_client_lost_later.call_deferred(client_peer.get_instance_id()) # message perdu : on se reconnecte
+	return false
 
 
 func _client_lost() -> void:
 	if client_peer == null:
 		return
+	Journal.add("P2P avec l'hôte %s" % ("perdu" if _client_up else "impossible"))
 	client_close()
 	client_disconnected.emit()
 
@@ -527,14 +596,35 @@ func _poll_client() -> void:
 		return
 	while client_peer != null and client_peer.get_available_packet_count() > 0:
 		var pkt := client_peer.get_packet()
+		_client_seen = Time.get_ticks_msec()
 		var text = _join_chunk(self, pkt)
 		if text != null:
 			client_message.emit(text)
+	if not _client_up or client_peer == null:
+		return
+	var now := Time.get_ticks_msec()
+	if now - _client_seen > SILENCE_MS:
+		print("[en ligne] hôte muet depuis %d s : reconnexion" % (SILENCE_MS / 1000))
+		Journal.add("hôte muet depuis %d s : reconnexion" % (SILENCE_MS / 1000))
+		_client_lost()
+	elif now >= _client_ping_at:
+		_client_ping_at = now + PING_EVERY_MS
+		client_send("{\"t\":\"ping\",\"ts\":%d}" % now)
 
 
 # ------------------------------------------------------------------ boucle et fermeture
 func _process(_delta: float) -> void:
 	if backend == null:
+		return
+	var now := Time.get_ticks_msec()
+	if _last_frame > 0 and now - _last_frame > FRAME_GAP_MS:
+		# Ce jeu était figé : les messages de l'autre attendent peut-être d'être lus, son silence repart de zéro.
+		Journal.add("jeu figé %d ms" % (now - _last_frame))
+		_client_seen = now
+		for c in host_conns.values():
+			c.seen = now
+	_last_frame = now
+	if now < debug_mute_until:
 		return
 	if host_peer != null:
 		if not Host.is_running() or Host.mgr != _host_mgr:

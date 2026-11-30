@@ -7,7 +7,7 @@
 ## Arguments utiles (après « -- ») :
 ##   --host-only            héberger sans interface (avec --headless : petit serveur pour le réseau local)
 ##   --port=3000            premier port essayé (les 19 suivants si occupé)
-##   --bot-delay=1100 --grace-ms=20000   réglages (tests)
+##   --bot-delay=1100 --grace-ms=30000   réglages (tests)
 extends Node
 
 signal changed ## hébergement démarré ou arrêté

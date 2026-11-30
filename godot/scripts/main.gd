@@ -23,9 +23,13 @@ extends Control
 const D = preload("res://scripts/tock_data.gd")
 const L = preload("res://scripts/i18n.gd")
 const BoardView = preload("res://scripts/board_view.gd")
+const RESEND_MS := 5000 # coup envoyé sans réponse : on redemande l'état de la partie
+const LEAVE_MS := 4000 # « Quitter » sans réponse de l'hôte : on part quand même
+const REPLACE_AFTER_MS := 45000 # l'hôte peut remplacer par un bot un joueur attendu depuis ce temps
 const CardView = preload("res://scripts/card_view.gd")
 const SoundFx = preload("res://scripts/sound.gd")
 const Credits = preload("res://scripts/credits.gd")
+const Journal = preload("res://scripts/journal.gd")
 
 const CONFIG_PATH := "user://tock.cfg"
 const DEFAULT_SERVER := "ws://localhost:3000/ws"
@@ -63,6 +67,16 @@ var hover_target := ""
 var busy := false
 var sent_exchange_deal := -1
 var sent_act_version := -1
+var sent_at := 0 # dernier coup (ou carte donnée) envoyé ; sans réponse au bout de RESEND_MS, on redemande l'état
+var last_code := "" # dernière partie en ligne rejointe (« Reprendre la partie »), et l'identifiant qu'on y avait
+var last_id := ""
+var last_ts := 0.0
+var btn_resume: Button
+var leave_at := 0 # « Quitter » envoyé, pas encore confirmé
+var autopilot_at := {} # place → instant où un bot jouera pour ce joueur déconnecté
+var awaited_key := "" # ce qu'on attend (donne, phase, joueur) et depuis quand
+var awaited_since := 0
+var absent_tick := 0
 var queue: Array = []
 var processing := false
 var screen := ""
@@ -215,6 +229,10 @@ var autotest_stop_after := 0 # --stop-after=N : l'hôte retourne à l'accueil pu
 var stop_requested := false
 var autotest_leave_lobby := false # --leave-lobby : l'hôte clique « Quitter » dans son salon (test)
 var leave_requested := false
+var autotest_acts := 0
+var autotest_lose_act := 0 # --lose-act=N : le Nᵉ coup n'est jamais envoyé, comme perdu dans une coupure (test)
+var autotest_mute_after := 0 # --mute-after=N --mute-ms=M : après N coups, connexion muette pendant M ms (test)
+var autotest_mute_ms := 600000
 var autotest_check_lang := false # --check-lang : changer de langue pendant la partie change les cartes (test)
 var toasts: VBoxContainer
 
@@ -246,6 +264,8 @@ func _ready() -> void:
 	Host.changed.connect(_on_host_changed)
 	Online.changed.connect(_render_online)
 	Online.games_listed.connect(func(_g): _render_games())
+	if not autotest:
+		Journal.start(L.lang)
 	_update_title()
 	_show_screen("home")
 	_render_conn()
@@ -349,6 +369,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if k.keycode == KEY_F11 or (k.keycode == KEY_ENTER and k.alt_pressed):
 			_toggle_fullscreen()
 			accept_event()
+		elif k.keycode == KEY_F8:
+			_copy_report()
+			accept_event()
 		elif k.keycode == KEY_ESCAPE:
 			if confirm_overlay.visible:
 				confirm_overlay.visible = false
@@ -364,6 +387,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(_delta: float) -> void:
+	_check_answer()
 	if not pending.is_empty():
 		var eos := Net.url.begins_with(Net.EOS_SCHEME)
 		# En ligne, la connexion passe parfois par le relais d'Epic : elle peut prendre un peu plus de temps.
@@ -394,6 +418,56 @@ func _process(_delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouse or event is InputEventKey or event is InputEventScreenTouch or event is InputEventScreenDrag:
 		nudge_last_activity = Time.get_ticks_msec()
+
+
+## Messages restés sans réponse (connexion coupée au mauvais moment) : un coup perdu laisserait la table attendre un
+## joueur qui croit avoir joué. On redemande l'état, et on peut rejouer. « Quitter » sans réponse : on part quand même.
+func _check_answer() -> void:
+	var now := Time.get_ticks_msec()
+	if leave_at > 0 and now - leave_at > LEAVE_MS:
+		leave_at = 0
+		if not room.is_empty():
+			Journal.add("« Quitter » sans réponse de l'hôte : départ quand même")
+			_leave_locally()
+	if screen != "game" or game.is_empty() or busy or processing:
+		return
+	var waiting: bool = sent_act_version == int(game.get("version", -1)) and _is_my_turn()
+	if game.get("phase") == "exchange" and not me.is_empty():
+		waiting = me.get("exchangeCard") == null and sent_exchange_deal == _int(game.get("dealNo"))
+	if waiting and now - sent_at > RESEND_MS and Net.is_open():
+		sent_at = now
+		print("[réseau] coup sans réponse : on redemande l'état de la partie")
+		Journal.add("coup sans réponse : état redemandé, %s" % _where())
+		Net.send_msg({"t": "hello", "clientId": client_id, "name": player_name})
+	# Compte à rebours d'un joueur absent, et bouton de l'hôte qui apparaît après un moment.
+	if now - absent_tick >= 1000:
+		absent_tick = now
+		if not _awaited_seats().is_empty() and (not autopilot_at.is_empty() or room.get("youAreHost", false)):
+			_render_prompt()
+
+
+## Places que la partie attend : celle du tour, ou celles qui n'ont pas donné leur carte.
+func _awaited_seats() -> Array:
+	if room.get("status") != "playing" or game.is_empty():
+		return []
+	if game.get("phase") == "exchange":
+		var out := []
+		var ex: Array = game.get("exchanged", [])
+		for s in ex.size():
+			if not bool(ex[s]):
+				out.append(s)
+		return out
+	return [_int(game.get("turn"))] if game.get("phase") == "play" and game.get("turn") != null else []
+
+
+## Joueurs attendus qui ont perdu la connexion : ce qui va se passer (« un bot joue à sa place dans 24 s »).
+func _absent_note() -> String:
+	for s in _awaited_seats():
+		if autopilot_at.has(s):
+			var left := int(ceilf((int(autopilot_at[s]) - Time.get_ticks_msec()) / 1000.0))
+			if left > 0:
+				return " [color=#ffb4a8]%s[/color]" % _t("{0} n'est pas là : un bot joue à sa place dans {1} s.", [_seat_name(s), left])
+	return ""
 
 
 ## C'est à moi : jouer (mon tour, ou la suite de mon 7), ou donner ma carte à mon partenaire.
@@ -459,6 +533,11 @@ func _load_config() -> void:
 		fullscreen = bool(cfg.get_value("tock", "fullscreen", false))
 		sound_on = bool(cfg.get_value("tock", "sound", true))
 		lang = str(cfg.get_value("tock", "lang", ""))
+		last_code = str(cfg.get_value("tock", "last_code", ""))
+		last_id = str(cfg.get_value("tock", "last_id", ""))
+		last_ts = float(cfg.get_value("tock", "last_ts", 0.0))
+		if Time.get_unix_time_from_system() - last_ts > 3 * 3600:
+			last_code = ""
 		card_size = clampi(int(cfg.get_value("tock", "card_size", 1)), 0, CARD_SIZES.size() - 1)
 	if client_id == "":
 		client_id = _random_id()
@@ -512,6 +591,9 @@ func _save_config() -> void:
 	cfg.set_value("tock", "sound", sound_on)
 	cfg.set_value("tock", "lang", lang)
 	cfg.set_value("tock", "card_size", card_size)
+	cfg.set_value("tock", "last_code", last_code)
+	cfg.set_value("tock", "last_id", last_id)
+	cfg.set_value("tock", "last_ts", last_ts)
 	cfg.save(CONFIG_PATH)
 
 
@@ -563,6 +645,12 @@ func _parse_args() -> void:
 			autotest_online_host = "private" if a == "--online-host=private" else "public"
 		elif a.begins_with("--online-join="):
 			autotest_online_join = a.substr(14).to_upper()
+		elif a.begins_with("--lose-act="):
+			autotest_lose_act = int(a.substr(11))
+		elif a.begins_with("--mute-after="):
+			autotest_mute_after = int(a.substr(13))
+		elif a.begins_with("--mute-ms="):
+			autotest_mute_ms = int(a.substr(10))
 		elif a == "--check-lang":
 			autotest_check_lang = true
 		elif a == "--leave-lobby":
@@ -849,6 +937,11 @@ func _build_home() -> Control:
 	online_status = _label("", 13, D.MUTED)
 	online_status.mouse_filter = Control.MOUSE_FILTER_PASS # son aide (l'erreur) s'affiche au survol
 	oh.add_child(online_status)
+	# Partie en ligne quittée (ou perdue dans une coupure) : la place y attend.
+	btn_resume = _button("", func(): _join_online(last_code, ""), true)
+	btn_resume.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	btn_resume.visible = false
+	online_box.add_child(btn_resume)
 	var crow := HBoxContainer.new()
 	crow.add_theme_constant_override("separation", 12)
 	online_box.add_child(crow)
@@ -1559,6 +1652,31 @@ func _confirm(title: String, text: String, ok: String, action: Callable) -> void
 	confirm_overlay.visible = true
 
 
+## Touche F8 : rapport à coller dans un message pour signaler un problème (derniers journaux, sans nom ni discussion).
+func _copy_report() -> void:
+	Journal.add("rapport copié (F8), écran %s, %s, %s" % [screen, _link(), _where()])
+	DisplayServer.clipboard_set(Journal.report())
+	_toast(_t("Rapport copié : colle-le dans un message pour signaler le problème."))
+
+
+## Journal : sorte de connexion, et où en est la partie (sans nom ni adresse).
+func _link() -> String:
+	if Net.url.begins_with(Net.EOS_SCHEME):
+		return "en ligne"
+	return "ce jeu héberge" if _is_local_host() else "réseau local ou serveur"
+
+
+func _where() -> String:
+	if room.is_empty():
+		return "hors partie"
+	return "partie %s (%s), donne %s, %s, tour de la place %s, ma place %s, version %s" % [room.get("code", "?"), room.get("status", "?"), game.get("dealNo", "-"), game.get("phase", "-"), game.get("turn", "-"), _seat(), game.get("version", "-")]
+
+
+func _ask_replace(s: int) -> void:
+	var go := func(): Net.send_msg({"t": "replace_by_bot", "seat": s})
+	_confirm(_t("Remplacer {0} par un bot ?", [_seat_name(s)]), "Cette personne pourra reprendre sa place si elle revient.", "Remplacer", go)
+
+
 ## Quand ce jeu héberge, confirmation d'abord : les parties s'arrêtent pour tout le monde (les joueurs encore
 ## connectés sont prévenus par Online.quit_game, qui retire aussi l'annonce de la partie en ligne).
 func _on_quit_game() -> void:
@@ -1689,12 +1807,14 @@ func _toast(text: String, error := false) -> void:
 # ============================================================================ réseau
 func _on_connected() -> void:
 	connected = true
+	Journal.add("connecté (%s)" % _link())
 	_render_conn()
 	Net.send_msg({"t": "hello", "clientId": client_id, "name": player_name})
 
 
 func _on_disconnected() -> void:
 	connected = false
+	Journal.add("connexion perdue (%s), %s" % [_link(), _where()])
 	_render_conn()
 	if not room.is_empty() and not autotest:
 		_toast(_t("Pas de connexion au serveur… nouvelle tentative en cours."), true)
@@ -1708,6 +1828,10 @@ func _on_message(msg: Dictionary) -> void:
 			if persist_client_id == was:
 				persist_client_id = client_id # le serveur a pu donner un nouvel identifiant
 			_save_config()
+			# (Re)connecté : un coup envoyé juste avant la coupure a pu se perdre. L'état qui suit dit s'il est arrivé.
+			sent_act_version = -1
+			sent_exchange_deal = -1
+			Journal.add("accueilli par l'hôte, partie %s" % str(msg.get("roomCode")))
 			if online_info != "":
 				online_info = "" # « Connexion à la partie… » : c'est fait
 				_render_online()
@@ -1742,6 +1866,7 @@ func _on_message(msg: Dictionary) -> void:
 		"error":
 			sent_act_version = -1
 			var t := str(msg.get("message", "Erreur"))
+			Journal.add("refus de l'hôte : %s" % t)
 			_toast(L.tm(msg.get("m")) if msg.get("m") is Dictionary else L.tm(t), true)
 			if autotest:
 				print("[autotest] erreur serveur : ", t)
@@ -1760,6 +1885,7 @@ func _on_message(msg: Dictionary) -> void:
 			# L'hôte a arrêté d'héberger, ou fermé son jeu : retour à l'accueil, sans essayer de se reconnecter.
 			if _is_local_host():
 				return # c'est ce jeu qui arrête
+			_forget_last_game()
 			Net.disconnect_from_server()
 			connected = false
 			room = {}
@@ -1774,6 +1900,7 @@ func _on_message(msg: Dictionary) -> void:
 				print("[autotest] hébergement arrêté par l'hôte : ", msg.get("message"))
 				_autotest_finish(0, "hébergement arrêté par l'hôte")
 		"left":
+			leave_at = 0
 			if autotest and stop_requested:
 				_stop_hosting_for_everyone.call_deferred()
 			room = {}
@@ -1794,6 +1921,7 @@ func _on_message(msg: Dictionary) -> void:
 
 
 func _enqueue(msg: Dictionary) -> void:
+	msg["at"] = Time.get_ticks_msec()
 	queue.append(msg)
 	if not processing:
 		_process_queue()
@@ -1807,6 +1935,14 @@ func _process_queue() -> void:
 		var prev_code := str(room.get("code", ""))
 		var r = msg.get("room")
 		room = r if r is Dictionary else {}
+		if str(room.get("code", "")) != prev_code or not (prev.is_empty() == (not (msg.get("game") is Dictionary))):
+			Journal.add("salon %s, %s, ma place %s" % [room.get("code", "-"), room.get("status", "-"), _seat()])
+		_remember_game()
+		autopilot_at = {}
+		var sv: Array = room.get("seats", [])
+		for s in sv.size():
+			if sv[s].get("autopilotIn") != null:
+				autopilot_at[s] = int(msg["at"]) + int(sv[s]["autopilotIn"])
 		_check_online_ad()
 		D.eater = "7" if str(room.get("options", {}).get("eater", "K")) == "7" else "K" # le Roi (règle classique) ou le 7 mange tout
 		var m = msg.get("me")
@@ -1839,6 +1975,27 @@ func _process_queue() -> void:
 		if autotest:
 			_autotest_step()
 	processing = false
+
+
+## Partie en ligne d'un autre joueur, où j'ai une place : gardée pour « Reprendre la partie » (jeu fermé, coupure…).
+func _remember_game() -> void:
+	var code := str(room.get("code", ""))
+	if code == "" or not Net.url.begins_with(Net.EOS_SCHEME):
+		return
+	if room.get("status") == "finished":
+		_forget_last_game()
+	elif _seat() >= 0 and (code != last_code or client_id != last_id or Time.get_unix_time_from_system() - last_ts > 600):
+		last_code = code
+		last_id = client_id
+		last_ts = Time.get_unix_time_from_system()
+		_save_config()
+
+
+func _forget_last_game() -> void:
+	if last_code != "":
+		last_code = ""
+		last_id = ""
+		_save_config()
 
 
 func _forget_sent() -> void:
@@ -2182,6 +2339,8 @@ func _join_online(code: String, owner: String) -> void:
 		return
 	if not autotest and _player_name_or_warn(_t("Entre ton nom pour rejoindre une partie.")) == "":
 		return
+	if code == last_code and last_id != "" and not autotest:
+		client_id = last_id # même identifiant que dans cette partie : la place y est à ce nom-là
 	online_busy = true
 	online_info = _t("Recherche de la partie {0}…", [code])
 	_render_online()
@@ -2195,6 +2354,8 @@ func _join_online(code: String, owner: String) -> void:
 				break
 			await get_tree().create_timer(2.0).timeout
 		if g.has("error"):
+			if code == last_code and g.get("retry", false) and Online.is_ready():
+				_forget_last_game() # plus hébergée
 			online_busy = false
 			online_info = ""
 			_render_online()
@@ -2332,7 +2493,14 @@ func _set_fullscreen(on: bool) -> void:
 ## Quitte la partie (ou le salon). Sans connexion (l'hôte a fermé son jeu…), on la quitte de notre côté.
 func _on_leave_game() -> void:
 	if Net.send_msg({"t": "leave"}):
+		if not _is_local_host():
+			leave_at = Time.get_ticks_msec() # sans réponse, on part quand même (_check_answer)
 		return
+	_leave_locally()
+
+
+func _leave_locally() -> void:
+	leave_at = 0
 	if Net.url.begins_with(Net.EOS_SCHEME):
 		Net.disconnect_from_server()
 	room = {}
@@ -2422,19 +2590,29 @@ func _on_board_hover(pawn_ref: String, target_key: String) -> void:
 func _act(a: Dictionary) -> void:
 	if game.is_empty() or sent_act_version == int(game.get("version", -1)):
 		return
+	var msg := {"t": "act", "key": a["key"], "v": int(game.get("version", -1))}
+	autotest_acts += 1
+	if autotest_acts == autotest_lose_act:
+		print("[autotest] coup perdu exprès (jamais envoyé)")
+	elif not Net.send_msg(msg):
+		_toast(_t("Pas de connexion au serveur… nouvelle tentative en cours."), true)
+		return
 	sent_act_version = int(game.get("version", -1))
+	sent_at = Time.get_ticks_msec()
 	sel_card = ""
 	sel_pawn = ""
 	hover_pawn = ""
 	hover_target = ""
-	Net.send_msg({"t": "act", "key": a["key"]})
 	_render_game()
 
 
 func _give_card(card: String) -> void:
+	if not Net.send_msg({"t": "exchange", "card": card}):
+		_toast(_t("Pas de connexion au serveur… nouvelle tentative en cours."), true)
+		return
 	sent_exchange_deal = _int(game.get("dealNo"))
+	sent_at = Time.get_ticks_msec()
 	sel_card = ""
-	Net.send_msg({"t": "exchange", "card": card})
 	_render_game()
 
 
@@ -2524,6 +2702,9 @@ func _render_online() -> void:
 	online_status.add_theme_color_override("font_color", col)
 	online_status.tooltip_text = L.translate_composed(Online.error) if Online.error != "" else ""
 	var off := Online.state == "off"
+	btn_resume.visible = last_code != "" and not Online.is_hosting()
+	btn_resume.text = _t("Reprendre la partie {0}", [last_code])
+	btn_resume.disabled = off or online_busy
 	btn_online_create.disabled = off or online_busy
 	btn_online_join.disabled = off or online_busy
 	online_private_check.disabled = off
@@ -3119,6 +3300,27 @@ func _render_prompt() -> void:
 				if a.get("type") == "pass":
 					var pass_a: Dictionary = a
 					btns.append([_t("Rejouer plus tard"), func(): _act(pass_a), acts.size() == 1])
+	html += _absent_note()
+	# L'hôte peut toujours débloquer la table : remplacer par un bot un joueur déconnecté, ou attendu depuis longtemps.
+	var awaited := _awaited_seats()
+	var key := "%s:%s:%s" % [game.get("dealNo"), phase, turn]
+	if key != awaited_key:
+		awaited_key = key
+		awaited_since = Time.get_ticks_msec()
+	if room.get("youAreHost", false):
+		for s in awaited:
+			var st: Dictionary = room["seats"][s]
+			if st.get("kind") != "human" or s == seat:
+				continue
+			if not st.get("connected", true) or Time.get_ticks_msec() - awaited_since > REPLACE_AFTER_MS:
+				var rs: int = s
+				btns.append([_t("Remplacer {0} par un bot", [_seat_name(s)]), func(): _ask_replace(rs), false])
+	# Spectateur (revenu après avoir été remplacé, par exemple) : il peut prendre la place d'un bot.
+	if seat < 0 and room.get("status") == "playing":
+		for s in D.SEATS:
+			if room["seats"][s].get("kind") == "bot" or room["seats"][s].get("left", false):
+				var bs: int = s
+				btns.append([_t("Prendre la place de {0}", [_seat_name(s)]), func(): Net.send_msg({"t": "sit", "seat": bs}), false])
 	if prompt_label.text != html:
 		prompt_label.text = html
 	var sig := ""
@@ -3421,6 +3623,10 @@ func _autotest_step() -> void:
 	# Passe par l'interface comme un joueur : sélection de la carte puis du pion quand c'est possible.
 	if a.has("card") and sel_card != str(a["card"]) and game.get("seven") == null and a.get("type") != "discard" and a.get("type") != "discard_all":
 		_on_card_clicked(str(a["card"]))
+	if autotest_mute_after > 0 and autotest_moves >= autotest_mute_after:
+		print("[autotest] connexion muette pendant %d ms, à mon tour" % autotest_mute_ms)
+		autotest_mute_after = 0
+		Online.debug_mute_until = Time.get_ticks_msec() + autotest_mute_ms
 	autotest_moves += 1
 	print("[autotest] coup %d : %s" % [autotest_moves, a.get("label", a.get("key"))])
 	_act(a)

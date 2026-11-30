@@ -17,7 +17,9 @@ quelles données le jeu utilise, pourquoi, et qui les reçoit.
 ## Données enregistrées sur ton ordinateur
 
 Le jeu garde tes réglages dans un fichier, sur ton ordinateur seulement : nom de joueur, langue, son, taille des
-cartes, plein écran, et un identifiant tiré au hasard qui sert à retrouver ta place après une déconnexion.
+cartes, plein écran, le code de ta dernière partie en ligne, et un identifiant tiré au hasard qui sert à retrouver ta
+place après une déconnexion. Il garde aussi un journal technique des derniers lancements (connexion, coupures, codes des
+parties, erreurs), sans nom ni discussion : il n'est envoyé à personne, sauf si tu choisis de le copier (touche F8) et de le coller dans un message.
 Epic Online Services y garde aussi son cache, dont l'identifiant d'appareil décrit plus bas. Dossier :
 `%APPDATA%\Godot\app_userdata\Tock - Petits chevaux canadiens\`. Le supprimer efface tout.
 
@@ -88,7 +90,9 @@ uses, why, and who receives it.
 ## Data stored on your computer
 
 The game keeps your settings in a file, on your computer only: player name, language, sound, card size,
-fullscreen, and a random identifier used to get your seat back after a disconnection. Epic Online Services also
+fullscreen, the code of your last online game, and a random identifier used to get your seat back after a
+disconnection. It also keeps a technical log of the latest launches (connection, drops, game codes, errors), without
+names or chat: it is sent to nobody, unless you choose to copy it (F8 key) and paste it in a message. Epic Online Services also
 keeps its cache there, including the device identifier described below. Folder:
 `%APPDATA%\Godot\app_userdata\Tock - Petits chevaux canadiens\`. Deleting it erases everything.
 

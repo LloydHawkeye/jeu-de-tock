@@ -166,3 +166,73 @@ export async function playFullOnlineGame(t, base) {
   const again = await alice.waitFor((m) => m.t === 'state' && m.room.status === 'playing' && m.game.dealNo === 1);
   assert.equal(again.game.winner, null);
 }
+
+/**
+ * Joueur absent : délai de retour annoncé, coup en double ignoré, remplacement par un bot à la demande de l'hôte (même
+ * d'un joueur connecté qui ne joue pas : la table n'est jamais bloquée), et retour à sa place.
+ */
+export async function playAbsentPlayer(t, base) {
+  const url = `${base.replace(/^http/, 'ws')}/ws`;
+  const alice = new TestClient(url, { name: 'Alice' });
+  const bob = new TestClient(url, { name: 'Bob', autoplay: false });
+  t.after(() => [alice, bob].forEach((c) => c.ws?.readyState <= 1 && c.ws.close()));
+  await alice.open();
+  alice.autoplay = false;
+  alice.send({ t: 'create', name: 'Alice' });
+  const code = (await alice.waitFor((m) => m.t === 'state')).room.code;
+  await bob.open();
+  bob.send({ t: 'join', code, name: 'Bob' });
+  await bob.waitFor((m) => m.t === 'state' && m.room.yourSeat === 1);
+  alice.send({ t: 'replace_by_bot', seat: 1 });
+  await alice.waitFor((m) => m.t === 'error'); // pas dans le salon
+  alice.autoplay = true;
+  alice.send({ t: 'start' });
+
+  // Coup d'une version dépassée (envoyé deux fois) : pas joué, pas d'erreur, l'état est renvoyé.
+  const mine = await (async () => {
+    for (;;) {
+      const s = bob.state;
+      if (s?.game?.phase === 'exchange' && s.me && !s.me.exchangeCard) bob.send({ t: 'exchange', card: s.me.hand[0] });
+      if (s?.game?.phase === 'play' && s.game.turn === 1 && s.me.actions.length) return s;
+      await bob.waitFor((m) => m.t === 'state', 20000);
+    }
+  })();
+  bob.errors.length = 0;
+  const resent = bob.waitFor((m) => m.t === 'state');
+  bob.send({ t: 'act', key: mine.me.actions[0].key, v: mine.game.version - 1 });
+  assert.equal((await resent).game.version, mine.game.version);
+  assert.deepEqual(bob.errors, []);
+
+  // Bob, connecté, ne joue pas : seul l'hôte peut le remplacer, et la partie repart.
+  bob.send({ t: 'replace_by_bot', seat: 0 });
+  await bob.waitFor((m) => m.t === 'error');
+  const replaced = bob.waitFor((m) => m.t === 'state' && m.room.yourSeat === null);
+  alice.send({ t: 'replace_by_bot', seat: 1 });
+  await replaced;
+  await alice.waitFor((m) => m.t === 'state' && m.game.version > mine.game.version + 2, 20000);
+
+  // Bob revient avec le code : il reprend sa place, à lui.
+  bob.send({ t: 'leave' });
+  await bob.waitFor((m) => m.t === 'left');
+  bob.send({ t: 'join', code, name: 'Bob' });
+  await bob.waitFor((m) => m.t === 'state' && m.room.yourSeat === 1);
+
+  // Bob quitte en pleine partie : sa place l'attend (délai, puis pilote automatique), et il la retrouve.
+  const gone = alice.waitFor((m) => m.t === 'state' && m.room.seats[1].left === true);
+  bob.send({ t: 'leave' });
+  await bob.waitFor((m) => m.t === 'left');
+  const g = await gone;
+  assert.equal(g.room.seats[1].kind, 'human');
+  assert.equal(g.room.seats[1].connected, false);
+  assert.ok(g.room.seats[1].autopilotIn >= 0);
+  await alice.waitFor((m) => m.t === 'state' && m.game.version > g.game.version + 4, 30000); // la partie continue sans lui
+  bob.send({ t: 'join', code, name: 'Bob' });
+  const back = await bob.waitFor((m) => m.t === 'state' && m.room.yourSeat === 1);
+  assert.equal(back.room.seats[1].left, false);
+  assert.ok(back.me.hand);
+
+  // Bob perd la connexion : le temps qu'il lui reste pour revenir est annoncé.
+  bob.close();
+  const away = await alice.waitFor((m) => m.t === 'state' && m.room.seats[1].connected === false);
+  assert.ok(away.room.seats[1].autopilotIn >= 0);
+}

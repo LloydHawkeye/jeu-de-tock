@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTockServer } from '../src/server.js';
-import { playFullOnlineGame } from '../test-support/online-scenario.js';
+import { playFullOnlineGame, playAbsentPlayer } from '../test-support/online-scenario.js';
 
 /**
  * TOCK_SERVER_URL=http://127.0.0.1:3100 : rejoue ce test contre un autre serveur déjà lancé
@@ -16,4 +16,11 @@ test('partie complète en ligne : room privée, 2 humains + 2 bots, reconnexion,
     base = `http://127.0.0.1:${port}`;
   }
   await playFullOnlineGame(t, base);
+});
+
+test('joueur absent : délai de retour, coup en double, remplacement par un bot', async (t) => {
+  const app = createTockServer({ botDelay: 1, sevenStepDelay: 1, exchangeDelay: 1, graceMs: 200, logger: { error() {} } });
+  const port = await app.listen(0, '127.0.0.1');
+  t.after(() => app.close());
+  await playAbsentPlayer(t, `http://127.0.0.1:${port}`);
 });

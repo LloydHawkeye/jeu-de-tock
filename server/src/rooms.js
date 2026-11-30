@@ -33,7 +33,7 @@ export class RoomManager {
     botDelay = 1100, // pause avant qu'un bot joue (laisse le temps de voir les animations)
     sevenStepDelay = 900,
     exchangeDelay = 700,
-    graceMs = 20000, // délai avant que le pilote automatique remplace un joueur déconnecté
+    graceMs = 30000, // délai avant que le pilote automatique remplace un joueur déconnecté
     roomTtlMs = 30 * 60 * 1000,
     logger = console,
   } = {}) {
@@ -224,7 +224,8 @@ class Room {
     return this.mgr.clients.get(id);
   }
   isConnected(id) {
-    return !!this.client(id)?.ws;
+    const c = this.client(id);
+    return !!c?.ws && c.roomCode === this.code;
   }
   seatOf(id) {
     return this.seats.findIndex((s) => s?.kind === 'human' && s.clientId === id);
@@ -257,6 +258,7 @@ class Room {
     client.roomCode = this.code;
     this.disconnectedAt.delete(client.id);
     if (!this.hostId || !this.members.has(this.hostId)) this.hostId = client.id;
+    this.takeBackSeat(client);
     const seat = this.seatOf(client.id);
     if (seat >= 0) this.seats[seat].name = client.name;
     else if (this.status === 'lobby') {
@@ -268,14 +270,31 @@ class Room {
     this.update();
   }
 
+  /** Remplacé par un bot à la demande de l'hôte, puis revenu : il reprend sa place. */
+  takeBackSeat(client) {
+    if (this.status !== 'playing' || this.seatOf(client.id) >= 0) return;
+    const s = this.seats.findIndex((st) => st?.kind === 'bot' && st.was === client.id);
+    if (s < 0) return;
+    this.seats[s] = { kind: 'human', clientId: client.id, name: client.name };
+    this.botPlans.delete(s);
+  }
+
+  /** Place d'un joueur parti (« Quitter ») : elle l'attend jusqu'à la fin de la partie. */
+  hasLeft(st) {
+    return st?.kind === 'human' && !this.members.has(st.clientId);
+  }
+
   reconnected(client) {
-    this.disconnectedAt.delete(client.id);
+    const wasAway = this.disconnectedAt.delete(client.id);
+    if (wasAway) this.takeBackSeat(client);
     send(client.ws, { t: 'chat_history', messages: this.chat });
+    if (wasAway && this.status === 'playing' && this.seatOf(client.id) >= 0) this.systemChat(`${client.name} est de retour.`);
     this.update();
   }
 
   disconnected(client) {
     this.disconnectedAt.set(client.id, Date.now());
+    if (this.status === 'playing' && this.seatOf(client.id) >= 0) this.systemChat(`${client.name} a perdu la connexion.`);
     this.update();
   }
 
@@ -287,21 +306,19 @@ class Room {
 
   leave(client, notify) {
     const seat = this.seatOf(client.id);
-    if (seat >= 0) {
-      if (this.status === 'lobby') this.seats[seat] = null;
-      else {
-        this.seats[seat] = { kind: 'bot', name: this.botName(), level: DEFAULT_BOT_LEVEL };
-        this.systemChat(`${client.name} a quitté la partie : ${this.seats[seat].name} (bot) prend sa place.`);
-      }
-    }
+    if (seat >= 0 && this.status === 'lobby') this.seats[seat] = null;
     this.members.delete(client.id);
     this.disconnectedAt.delete(client.id);
     client.roomCode = null;
+    const waits = seat >= 0 && this.status === 'playing';
+    // Sa place l'attend : même délai qu'une connexion perdue, puis le pilote automatique joue jusqu'à son retour.
+    if (waits) this.disconnectedAt.set(client.id, Date.now());
     if (notify) send(client.ws, { t: 'left' });
     if (this.members.size === 0) return this.destroy();
     if (this.hostId === client.id)
       this.hostId = [...this.members].find((id) => this.isConnected(id)) ?? [...this.members][0];
-    if (seat < 0 || this.status === 'lobby') this.systemChat(`${client.name} a quitté la table.`);
+    if (waits) this.systemChat(`${client.name} a quitté la partie : sa place l'attend.`);
+    else this.systemChat(`${client.name} a quitté la table.`);
     this.update();
   }
 
@@ -328,6 +345,8 @@ class Room {
         return this.clearSeat(client, msg.seat);
       case 'bot_level':
         return this.setBotLevel(client, msg.seat, msg.level);
+      case 'replace_by_bot':
+        return this.replaceByBot(client, msg.seat);
       case 'options':
         return this.setOptions(client, msg.options);
       case 'start':
@@ -337,7 +356,7 @@ class Room {
       case 'exchange':
         return this.exchange(client, msg.card);
       case 'act':
-        return this.act(client, msg.key);
+        return this.act(client, msg.key, msg.v);
       case 'chat':
         return this.say(client, msg.text);
       default:
@@ -356,7 +375,7 @@ class Room {
       this.seats[seat] = { kind: 'human', clientId: client.id, name: client.name };
     } else {
       if (cur >= 0) throw new UserError('Tu as déjà une place dans cette partie.');
-      if (!target || target.kind !== 'bot') throw new UserError("En cours de partie, on ne peut prendre que la place d'un bot.");
+      if (!target || (target.kind !== 'bot' && !this.hasLeft(target))) throw new UserError("En cours de partie, on ne peut prendre que la place d'un bot.");
       this.seats[seat] = { kind: 'human', clientId: client.id, name: client.name };
       this.botPlans.delete(seat);
       this.systemChat(`${client.name} prend la place de ${target.name}.`);
@@ -406,7 +425,7 @@ class Room {
   start(client) {
     this.requireHost(client);
     if (this.status === 'playing') throw new UserError('La partie est déjà commencée.');
-    for (let s = 0; s < 4; s++) if (!this.seats[s]) this.seats[s] = { kind: 'bot', name: this.botName(), level: DEFAULT_BOT_LEVEL };
+    for (let s = 0; s < 4; s++) if (!this.seats[s] || this.hasLeft(this.seats[s])) this.seats[s] = { kind: 'bot', name: this.botName(), level: DEFAULT_BOT_LEVEL };
     this.game = E.createGame({ options: this.options });
     this.status = 'playing';
     this.botPlans.clear();
@@ -419,6 +438,7 @@ class Room {
     if (this.status === 'playing') throw new UserError("La partie n'est pas terminée.");
     this.status = 'lobby';
     this.game = null;
+    this.seats = this.seats.map((st) => (this.hasLeft(st) ? null : st));
     this.update();
   }
 
@@ -434,8 +454,24 @@ class Room {
     this.gameChanged();
   }
 
-  act(client, key) {
+  /** Hôte, en cours de partie : un bot prend la place d'un joueur absent (qui peut la reprendre avec « sit »). */
+  replaceByBot(client, seatV) {
+    this.requireHost(client);
+    const seat = this.seatIndex(seatV);
+    if (this.status !== 'playing') throw new UserError("La partie n'est pas en cours.");
+    const st = this.seats[seat];
+    if (st?.kind !== 'human') throw new UserError("Il n'y a pas de joueur à remplacer à cette place.");
+    if (st.clientId === client.id) throw new UserError('Utilise « Quitter » pour libérer ta propre place.');
+    this.seats[seat] = { kind: 'bot', name: this.botName(), level: DEFAULT_BOT_LEVEL, was: st.clientId };
+    this.botPlans.delete(seat);
+    this.systemChat(`La place de ${st.name} est prise par ${this.seats[seat].name} (bot).`);
+    this.update();
+  }
+
+  /** `v` (facultatif) : version de la partie vue par le joueur ; un coup envoyé deux fois n'est joué qu'une fois. */
+  act(client, key, v) {
     const seat = this.requirePlayer(client);
+    if (v !== undefined && v !== this.game.version) return this.sendState(client);
     E.applyAction(this.game, seat, String(key));
     this.botPlans.delete(seat);
     this.gameChanged();
@@ -512,8 +548,11 @@ class Room {
           name: st.name,
           connected,
           isYou: st.clientId === clientId,
+          left: this.hasLeft(st),
           isHost: st.clientId === this.hostId,
           autopilot: !connected && this.status === 'playing' && since !== undefined && now - since >= this.mgr.graceMs,
+          // Joueur déconnecté : temps (ms) qu'il lui reste pour revenir avant que le pilote automatique joue.
+          autopilotIn: !connected && this.status === 'playing' && since !== undefined ? Math.max(0, since + this.mgr.graceMs - now) : null,
         };
       }),
       spectators: [...this.members]
@@ -524,17 +563,18 @@ class Room {
 
   broadcast() {
     const game = this.game ? this.publicGame() : null;
-    for (const id of this.members) {
-      const c = this.client(id);
-      if (!c?.ws) continue;
-      const seat = this.seatOf(id);
-      send(c.ws, {
-        t: 'state',
-        room: this.roomView(id, seat),
-        game,
-        me: this.game && seat >= 0 ? this.meView(seat) : null,
-      });
-    }
+    for (const id of this.members) this.sendState(this.client(id), game);
+  }
+
+  sendState(client, game = this.game ? this.publicGame() : null) {
+    if (!client?.ws) return;
+    const seat = this.seatOf(client.id);
+    send(client.ws, {
+      t: 'state',
+      room: this.roomView(client.id, seat),
+      game,
+      me: this.game && seat >= 0 ? this.meView(seat) : null,
+    });
   }
 
   // ---------------------------------------------------------------- bots & pilote automatique
@@ -596,11 +636,11 @@ class Room {
     try {
       let plan = this.botPlans.get(seat);
       let keys = plan && plan.version === version ? plan.keys : botPlan(g, seat, Math.random, this.botLevel(seat));
-      if (!keys.length) return;
       try {
         E.applyAction(g, seat, keys[0]);
       } catch {
-        keys = botPlan(g, seat, Math.random, this.botLevel(seat));
+        // Plan vide ou refusé : le premier coup permis, pour ne jamais bloquer la table.
+        keys = [E.legalActions(g, seat)[0].key];
         E.applyAction(g, seat, keys[0]);
       }
       if (keys.length > 1 && g.turn === seat && g.seven) this.botPlans.set(seat, { version: g.version, keys: keys.slice(1) });

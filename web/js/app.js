@@ -70,6 +70,10 @@ const ui = {
   unread: 0,
   sentExchangeDeal: null,
   sentActVersion: -1,
+  sentAt: 0, // dernier coup envoyé ; sans réponse au bout de 5 s, on redemande l'état
+  autopilotAt: {}, // place → instant où un bot jouera pour ce joueur déconnecté
+  awaitedKey: '',
+  awaitedSince: 0,
   winShownFor: null,
   gameSerial: 0, // augmente à chaque nouvelle partie reçue
 };
@@ -111,7 +115,9 @@ function toast(text, kind = '') {
 }
 
 function send(msg) {
-  if (!net.send(msg)) toast(t('Pas de connexion au serveur… nouvelle tentative en cours.'), 'error');
+  const ok = net.send(msg);
+  if (!ok) toast(t('Pas de connexion au serveur… nouvelle tentative en cours.'), 'error');
+  return ok;
 }
 
 /** Coups proposés pour la sélection en cours (carte choisie, ou 7 en cours). */
@@ -146,6 +152,9 @@ function onMessage(msg) {
   switch (msg.t) {
     case 'welcome':
       S.welcomed = true;
+      // (Re)connecté : un coup envoyé juste avant la coupure a pu se perdre. L'état qui suit dit s'il est arrivé.
+      ui.sentActVersion = -1;
+      ui.sentExchangeDeal = null;
       S.clientId = msg.clientId;
       tabStore.set('tock.clientId', msg.clientId);
       if (!msg.roomCode) {
@@ -218,6 +227,7 @@ function urlFor(code) {
 const queue = [];
 let processing = false;
 function enqueue(msg) {
+  msg.at = Date.now();
   queue.push(msg);
   if (!processing) processQueue();
 }
@@ -229,6 +239,10 @@ async function processQueue() {
     const prevRoom = S.room;
     S.room = msg.room;
     S.me = msg.me;
+    ui.autopilotAt = {};
+    S.room?.seats.forEach((st, s) => {
+      if (Number.isFinite(st.autopilotIn)) ui.autopilotAt[s] = msg.at + st.autopilotIn;
+    });
     if (S.room && (!prevRoom || prevRoom.code !== S.room.code)) {
       history.replaceState(null, '', urlFor(S.room.code));
       store.set('tock.last', { clientId: S.clientId, code: S.room.code, ts: Date.now() });
@@ -450,16 +464,18 @@ function onCardClick(card) {
 
 function act(a) {
   if (!a || !S.game || ui.sentActVersion === S.game.version) return;
+  if (!send({ t: 'act', key: a.key, v: S.game.version })) return;
   ui.sentActVersion = S.game.version;
+  ui.sentAt = Date.now();
   ui.selectedCard = ui.selectedPawn = ui.hoverPawn = ui.hoverTarget = null;
-  send({ t: 'act', key: a.key });
   renderGame();
 }
 
 function giveCard(card) {
+  if (!send({ t: 'exchange', card })) return;
   ui.sentExchangeDeal = S.game.dealNo;
+  ui.sentAt = Date.now();
   ui.selectedCard = null;
-  send({ t: 'exchange', card });
   renderGame();
 }
 
@@ -817,6 +833,36 @@ function button(label, onClick, kind = '') {
   return b;
 }
 
+/** Places que la partie attend : celle du tour, ou celles qui n'ont pas donné leur carte. */
+function awaitedSeats() {
+  const g = S.game;
+  if (!g || S.room?.status !== 'playing') return [];
+  if (g.phase === 'exchange') return g.exchanged.map((done, s) => (done ? -1 : s)).filter((s) => s >= 0);
+  return g.phase === 'play' && g.turn !== null ? [g.turn] : [];
+}
+
+/** Joueur attendu qui a perdu la connexion : ce qui va se passer. */
+function absentNote() {
+  for (const s of awaitedSeats()) {
+    const left = Math.ceil(((ui.autopilotAt[s] ?? 0) - Date.now()) / 1000);
+    if (left > 0) return ` <span class="absent">${t("{0} n'est pas là : un bot joue à sa place dans {1} s.", esc(seatName(s)), left)}</span>`;
+  }
+  return '';
+}
+
+// Coup resté sans réponse (perdu dans une coupure) : on redemande l'état, et on peut rejouer. Compte à rebours d'un absent.
+setInterval(() => {
+  const g = S.game;
+  if (ui.screen !== 'game' || !g || !S.room || ui.busy) return;
+  const waiting =
+    g.phase === 'exchange' ? S.me && !S.me.exchangeCard && ui.sentExchangeDeal === g.dealNo : g.turn === mySeat() && ui.sentActVersion === g.version;
+  if (waiting && Date.now() - ui.sentAt > 5000) {
+    ui.sentAt = Date.now();
+    send({ t: 'hello', clientId: S.clientId, name: S.name });
+  }
+  if (awaitedSeats().length && (Object.keys(ui.autopilotAt).length || S.room.youAreHost)) renderPrompt();
+}, 1000);
+
 function renderPrompt() {
   const g = S.game;
   const me = S.me;
@@ -896,6 +942,25 @@ function renderPrompt() {
     const pass = !g.seven && acts.find((a) => a.type === 'pass');
     if (pass) add(t('Rejouer plus tard'), () => act(pass), acts.length === 1 ? 'primary' : '');
   }
+  html += absentNote();
+  // L'hôte peut toujours débloquer la table : remplacer par un bot un joueur déconnecté, ou attendu depuis longtemps.
+  const key = `${g.dealNo}:${g.phase}:${g.turn}`;
+  if (key !== ui.awaitedKey) {
+    ui.awaitedKey = key;
+    ui.awaitedSince = Date.now();
+  }
+  if (S.room.youAreHost)
+    for (const s of awaitedSeats()) {
+      const st = S.room.seats[s];
+      if (st.kind !== 'human' || s === seat) continue;
+      if (!st.connected || Date.now() - ui.awaitedSince > 45_000)
+        add(t('Remplacer {0} par un bot', seatName(s)), () => {
+          if (confirm(t('Remplacer {0} par un bot ?', seatName(s)))) send({ t: 'replace_by_bot', seat: s });
+        });
+    }
+  // Spectateur (revenu après avoir été remplacé, par exemple) : il peut prendre la place d'un bot.
+  if (seat === null && S.room.status === 'playing')
+    S.room.seats.forEach((st, s) => (st.kind === 'bot' || st.left) && add(t('Prendre la place de {0}', seatName(s)), () => send({ t: 'sit', seat: s })));
   if (changed(text, html)) text.innerHTML = html;
   if (changed(box, JSON.stringify(btns.map((b) => [b.label, b.kind])))) {
     box.textContent = '';
@@ -1041,7 +1106,7 @@ $('#btn-start').addEventListener('click', () => send({ t: 'start' }));
 $('#btn-leave-lobby').addEventListener('click', () => send({ t: 'leave' }));
 $('#btn-leave-game').addEventListener('click', () => {
   const playing = S.room?.status === 'playing' && mySeat() !== null;
-  if (!playing || confirm(t('Quitter la partie ? Un bot prendra ta place.'))) send({ t: 'leave' });
+  if (!playing || confirm(t('Quitter la partie ? Ta place t’attend si tu reviens ; en attendant, un bot jouera pour toi.'))) send({ t: 'leave' });
 });
 $('#btn-sound').addEventListener('click', () => {
   setSoundEnabled(!isSoundEnabled());

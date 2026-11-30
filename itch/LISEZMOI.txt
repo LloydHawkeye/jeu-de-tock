@@ -21,7 +21,8 @@ Déplie « Réseau local (même Wi-Fi) et serveur » sur l'accueil, puis « Héb
 Tes amis jouent avec le jeu, ou dans un simple navigateur (le salon donne le lien).
 Autorise le jeu si le pare-feu Windows le demande.
 
-Plein écran : touche F11. Règles, options et crédits : boutons de l'accueil.
+Plein écran : touche F11. Un problème ? La touche F8 copie un rapport à nous envoyer.
+Règles, options et crédits : boutons de l'accueil.
 
 
 Tock! — Card-Driven Ludo
@@ -47,4 +48,5 @@ Open "Local network (same Wi-Fi) and server" on the home screen, then "Host on t
 Your friends play with the game, or in a plain web browser (the lobby gives the link).
 Allow the game if Windows Firewall asks.
 
-Fullscreen: F11 key. Rules, options and credits: buttons on the home screen.
+Fullscreen: F11 key. A problem? The F8 key copies a report to send us.
+Rules, options and credits: buttons on the home screen.
