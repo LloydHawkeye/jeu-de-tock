@@ -64,10 +64,6 @@ func local_ws_url() -> String:
 	return "ws://127.0.0.1:%d/ws" % port
 
 
-func local_http_url() -> String:
-	return "http://localhost:%d" % port
-
-
 ## Démarre le serveur (sans effet s'il tourne déjà). Essaie les ports suivants si le premier est pris.
 ## `on_lan` : écouter aussi le réseau local (le pare-feu de Windows peut alors demander l'autorisation).
 func start(first_port := DEFAULT_PORT, on_lan := true) -> Error:

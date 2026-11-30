@@ -29,8 +29,7 @@ var seven_step_delay := 900
 var exchange_delay := 700
 var grace_ms := 20000
 var room_ttl_ms := 30 * 60 * 1000
-## Adresse publique (tunnel cloudflared) et adresses du réseau local, à afficher pour inviter des amis.
-var public_url = null
+## Adresses du réseau local, à afficher pour inviter des amis.
 var lan_urls: Array = []
 
 var _next_cleanup := 0
@@ -65,14 +64,7 @@ func send(conn, msg: Dictionary) -> void:
 
 # ------------------------------------------------------------------ adresses à partager
 func server_info() -> Dictionary:
-	return {"t": "server_info", "publicUrl": public_url, "lanUrls": lan_urls.duplicate(), "host": "godot"}
-
-
-func set_public_url(url) -> void:
-	public_url = url if url != null and str(url) != "" else null
-	var info := server_info()
-	for c in clients.values():
-		send(c.conn, info)
+	return {"t": "server_info", "lanUrls": lan_urls.duplicate()}
 
 
 ## L'hébergement s'arrête : prévient les joueurs encore connectés (message en français, traduit par leur jeu), qui

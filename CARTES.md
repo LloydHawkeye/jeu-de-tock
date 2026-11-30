@@ -4,12 +4,9 @@ En attendant tes images, le jeu **dessine lui-même les cartes**, avec leur pouv
 
 ## Où déposer les images
 
-| Dossier | Utilisé par |
-|---|---|
-| **`web/assets/cards/`** | Le serveur les publie : **le client web et le client Godot** les utilisent tous les deux. C'est l'endroit à privilégier. |
-| `godot/assets/cards/` | Facultatif : images intégrées à l'export Godot. Elles passent avant celles du serveur. |
+Dans **`web/assets/cards/`** : le serveur les publie pour le client web, et le jeu Godot intègre ce dossier à son exe. Un jeu Godot connecté à un serveur télécharge en plus les images que ce serveur a et pas lui.
 
-Recharge la page web, ou relance le client Godot, pour voir les nouvelles images.
+Recharge la page web, ou relance le jeu Godot depuis l'éditeur, pour voir les nouvelles images. Le jeu exporté ne les a qu'après un nouvel export.
 
 **Autres langues** : les images d'une langue vont dans un sous-dossier, par exemple `web/assets/cards/en/` pour l'anglais (mêmes noms de fichiers). Un joueur qui a choisi cette langue les voit à la place des images françaises, carte par carte.
 

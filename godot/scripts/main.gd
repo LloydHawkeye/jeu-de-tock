@@ -82,7 +82,7 @@ var instance_touch_at := 0
 var hover_card := ""
 var pending := {} # message à envoyer dès que la connexion au serveur choisi est ouverte
 var pending_since := 0
-var server_info := {"publicUrl": null, "lanUrls": []}
+var server_info := {"lanUrls": []}
 var local_open := false # section « Réseau local » de l'accueil dépliée
 var online_public := true # partie en ligne à créer : publique (par défaut, dans la liste) ou privée
 var online_busy := false # recherche ou création d'une partie en ligne en cours
@@ -154,7 +154,6 @@ var online_private_check: CheckBox # « Partie privée » ; décochée, la parti
 var btn_online_create: Button
 var btn_online_join: Button
 var games_box: VBoxContainer # liste des parties publiques
-var games_note: Label
 var btn_games_refresh: Button
 var local_toggle: Button
 var local_box: VBoxContainer # section « Réseau local et serveur » (repliée par défaut)
@@ -211,6 +210,8 @@ var confirm_ok: Button
 var confirm_action := Callable()
 var autotest_stop_after := 0 # --stop-after=N : l'hôte retourne à l'accueil puis arrête l'hébergement (test)
 var stop_requested := false
+var autotest_leave_lobby := false # --leave-lobby : l'hôte clique « Quitter » dans son salon (test)
+var leave_requested := false
 var toasts: VBoxContainer
 
 
@@ -245,7 +246,6 @@ func _ready() -> void:
 	_show_screen("home")
 	_render_conn()
 	_render_online()
-	_load_local_card_images()
 	_index_web_card_images()
 	if fullscreen and not autotest:
 		_set_fullscreen(true)
@@ -368,8 +368,10 @@ func _process(_delta: float) -> void:
 			pending = {}
 			_render_conn()
 			_render_online()
-	# Partie en ligne finie et vide (plus personne) : ce jeu n'a plus rien à héberger.
-	if Host.is_running() and not Host.lan and Host.mgr.rooms.is_empty() and not online_ad_pending and pending.is_empty() and not online_busy:
+	# Partie en ligne finie et vide (plus personne) : ce jeu n'a plus rien à héberger. On attend que l'interface ait
+	# quitté le salon (message « left » reçu) : arrêté plus tôt, l'hébergement coupait la connexion avant ce message,
+	# et l'interface restait sur un salon fantôme.
+	if Host.is_running() and not Host.lan and Host.mgr.rooms.is_empty() and room.is_empty() and not online_ad_pending and pending.is_empty() and not online_busy:
 		_on_stop_hosting()
 	# Liste des parties publiques, actualisée toute seule tant que l'accueil est affiché.
 	if screen == "home" and not autotest and Online.is_ready() and not Online.listing and Time.get_ticks_msec() >= games_refresh_at:
@@ -553,6 +555,8 @@ func _parse_args() -> void:
 			autotest_online_host = "private" if a == "--online-host=private" else "public"
 		elif a.begins_with("--online-join="):
 			autotest_online_join = a.substr(14).to_upper()
+		elif a == "--leave-lobby":
+			autotest_leave_lobby = true
 		elif a.begins_with("--stop-after="):
 			autotest_stop_after = int(a.substr(13))
 		elif a.begins_with("--wait-humans="):
@@ -773,13 +777,6 @@ func _build_ui() -> void:
 	toasts.add_theme_constant_override("separation", 6)
 	toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(toasts)
-
-
-func _section(title: String) -> VBoxContainer:
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	v.add_child(_label(title, 13, D.MUTED))
-	return v
 
 
 ## Accueil, en deux colonnes : à gauche le nom, le jeu en ligne (créer, rejoindre avec un code) et, repliée,
@@ -1503,7 +1500,6 @@ func _apply_lang(l: String) -> void:
 	# Images de la langue : on les recharge (les cartes dessinées par le jeu suivent toutes seules).
 	card_textures.clear()
 	cards_base = ""
-	_load_local_card_images()
 	_index_web_card_images()
 	_load_server_card_images()
 	_render_conn()
@@ -1709,7 +1705,7 @@ func _on_message(msg: Dictionary) -> void:
 				Net.send_msg(pending)
 				pending = {}
 		"server_info":
-			server_info = {"publicUrl": msg.get("publicUrl"), "lanUrls": msg.get("lanUrls", [])}
+			server_info = {"lanUrls": msg.get("lanUrls", [])}
 			if screen == "lobby":
 				_render_invite()
 		"state":
@@ -2082,6 +2078,13 @@ func _stop_hosting_for_everyone() -> void:
 func _on_stop_hosting() -> void:
 	var was_local := _is_local_host()
 	online_ad_pending = false
+	if was_local and not room.is_empty():
+		# Le salon où l'on était était servi par ce jeu : il disparaît avec l'hébergement.
+		room = {}
+		game = {}
+		me = {}
+		chat_msgs = []
+		_forget_sent()
 	Online.host_stop()
 	Host.stop()
 	if was_local:
@@ -2730,12 +2733,9 @@ func _render_lobby() -> void:
 	_render_invite()
 
 
-## Liens à donner aux amis (réseau local ou serveur) : l'adresse publique du serveur s'il en a une, sinon celle
-## du réseau local, sinon l'adresse du serveur.
+## Liens à donner aux amis (réseau local ou serveur) : l'adresse du réseau local sur l'ordinateur qui héberge,
+## sinon celle du serveur.
 func _invite_base() -> String:
-	var pub = server_info.get("publicUrl")
-	if pub != null and str(pub) != "":
-		return str(pub).trim_suffix("/")
 	var lan: Array = server_info.get("lanUrls", [])
 	var local := Net.url.contains("://127.0.0.1:") or Net.url.contains("://localhost:")
 	if local and not lan.is_empty():
@@ -2778,11 +2778,8 @@ func _render_invite() -> void:
 		# Textes réécrits seulement s'ils changent : sinon l'arrivée d'un joueur effacerait la sélection en cours.
 		_set_text(invite_web, "%s/?room=%s" % [base, code])
 		_set_text(invite_godot, base.replace("https://", "wss://").replace("http://", "ws://") + "/ws")
-		var pub = server_info.get("publicUrl")
 		var local := Net.url.contains("://127.0.0.1:") or Net.url.contains("://localhost:")
-		if pub != null and str(pub) != "":
-			t = _t("Lien Internet : il marche tant que le serveur reste ouvert.")
-		elif local and not (server_info.get("lanUrls", []) as Array).is_empty():
+		if local and not (server_info.get("lanUrls", []) as Array).is_empty():
 			t = _t("Ce lien marche pour les joueurs sur le même Wi-Fi.")
 		elif local and hosting:
 			t = _t("Aucun réseau local détecté. Pour jouer avec des amis à distance, crée plutôt une partie en ligne depuis l'accueil.")
@@ -3223,20 +3220,6 @@ func _index_web_card_images() -> void:
 				card_files[_card_key(f)] = root.path_join(sub).path_join(f)
 
 
-## Images déposées dans res://assets/cards/ (importées par l'éditeur).
-func _load_local_card_images() -> void:
-	var dir := DirAccess.open("res://assets/cards")
-	if dir == null:
-		return
-	for f in dir.get_files():
-		var fname := f.trim_suffix(".import").trim_suffix(".remap")
-		if not IMAGE_EXT.has(fname.get_extension().to_lower()):
-			continue
-		var tex = load("res://assets/cards/" + fname)
-		if tex is Texture2D:
-			card_textures[_card_key(fname)] = tex
-
-
 func _http_base() -> String:
 	var s := (Net.url if Net.url != "" else server_url).replace("wss://", "https://").replace("ws://", "http://")
 	if s.ends_with("/ws"):
@@ -3315,6 +3298,13 @@ func _autotest_step() -> void:
 			await _tour_shot("2c-salon-invite") # salon d'une partie en ligne, vu par un invité
 			tour_busy = false
 			_autotest_step.call_deferred() # la partie a pu commencer pendant la capture
+			return
+		if autotest_leave_lobby and room.get("youAreHost", false):
+			if not leave_requested:
+				leave_requested = true
+				print("[autotest] l'hôte clique sur « Quitter » dans son salon")
+				_on_leave_game()
+				get_tree().create_timer(3.0).timeout.connect(_check_left_lobby)
 			return
 		if room.get("youAreHost", false) and not started_game and autotest_join == "" and autotest_online_join == "":
 			# Partie en ligne de test : on attend que les autres jeux de test soient assis.
@@ -3423,6 +3413,13 @@ func _autotest_step() -> void:
 	if autotest_moves >= autotest_limit:
 		await get_tree().create_timer(2.0).timeout
 		_autotest_finish(0, "%d coups joués" % autotest_moves)
+
+
+## Test --leave-lobby : 3 s après « Quitter », on doit être à l'accueil, sans salon fantôme.
+func _check_left_lobby() -> void:
+	var ok := screen == "home" and room.is_empty()
+	print("[autotest] après « Quitter » : écran %s, salon %s, hébergement %s" % [screen, "aucun" if room.is_empty() else str(room.get("code", "?")), "actif" if Host.is_running() else "arrêté"])
+	_autotest_finish(0 if ok else 1, "retour à l'accueil" if ok else "salon fantôme")
 
 
 ## Visite : le bug signalé. Pendant l'échange, on garde une carte choisie sans la donner ; quand un autre

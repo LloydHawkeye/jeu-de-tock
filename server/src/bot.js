@@ -16,7 +16,6 @@ export const BOT_LEVELS = Object.freeze({
   moyen: Object.freeze({ noise: 10, blunder: 0.1, exchangeNoise: 8, randomExchange: false }),
   fort: Object.freeze({ noise: 0.6, blunder: 0, exchangeNoise: 0, randomExchange: false }),
 });
-export const BOT_LEVEL_NAMES = Object.freeze(['facile', 'moyen', 'fort']);
 export const DEFAULT_BOT_LEVEL = 'moyen';
 const levelOf = (level) => BOT_LEVELS[level] ?? BOT_LEVELS.fort;
 

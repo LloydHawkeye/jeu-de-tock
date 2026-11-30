@@ -40,8 +40,7 @@ export class RoomManager {
     Object.assign(this, { botDelay, sevenStepDelay, exchangeDelay, graceMs, roomTtlMs, logger });
     this.rooms = new Map();
     this.clients = new Map();
-    /** Adresse publique (tunnel cloudflared) et adresses du réseau local, à afficher pour inviter des amis. */
-    this.publicUrl = null;
+    /** Adresses du réseau local, à afficher pour inviter des amis. */
     this.lanUrls = [];
     this.cleanupTimer = setInterval(() => this.cleanup(), 60_000);
     this.cleanupTimer.unref?.();
@@ -50,13 +49,7 @@ export class RoomManager {
   // ---------------------------------------------------------------- adresses à partager
 
   serverInfo() {
-    return { t: 'server_info', publicUrl: this.publicUrl, lanUrls: this.lanUrls, host: 'node' };
-  }
-
-  setPublicUrl(url) {
-    this.publicUrl = url || null;
-    const info = this.serverInfo();
-    for (const c of this.clients.values()) send(c.ws, info);
+    return { t: 'server_info', lanUrls: this.lanUrls };
   }
 
   // ---------------------------------------------------------------- connexions

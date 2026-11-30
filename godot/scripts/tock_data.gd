@@ -207,8 +207,9 @@ static func ref_str(p) -> String:
 	return "%d.%d" % [int(p[0]), int(p[1])]
 
 
-## Lit une adresse saisie ou collée : lien web d'invitation (https://….trycloudflare.com/?room=CODE),
-## adresse WebSocket (wss://…/ws), adresse locale (192.168.1.12:3000)… → {"ws": url, "code": code}.
+## Lit une adresse saisie ou collée : lien web d'invitation (http://192.168.1.12:3000/?room=CODE),
+## adresse WebSocket (ws://…/ws), adresse ou nom d'un ordinateur du réseau local (192.168.1.12:3000, monpc.local)…
+## → {"ws": url, "code": code}.
 static func parse_address(text: String) -> Dictionary:
 	var t := text.strip_edges()
 	var params := {}
@@ -220,11 +221,6 @@ static func parse_address(text: String) -> Dictionary:
 				params[kv[0]] = kv[1]
 		t = t.substr(0, q)
 	var code := str(params.get("room", "")).to_upper()
-	if params.has("server"):
-		var inner := parse_address(str(params["server"]).uri_decode())
-		if code != "":
-			inner["code"] = code
-		return inner
 	var frag_at := t.find("#")
 	if frag_at >= 0:
 		t = t.substr(0, frag_at)
@@ -239,11 +235,6 @@ static func parse_address(text: String) -> Dictionary:
 	if hostport == "":
 		return {"ws": "", "code": code}
 	var secure := scheme == "https" or scheme == "wss"
-	if scheme == "":
-		# Sans préfixe : un nom de domaine passe par Internet (wss), une adresse locale sans port prend 3000.
-		var hname := hostport.split(":")[0]
-		var local: bool = hname == "localhost" or hname.is_valid_ip_address() or not hname.contains(".")
-		secure = not local
-		if local and not hostport.contains(":"):
-			hostport += ":3000"
+	if scheme == "" and not hostport.contains(":"):
+		hostport += ":3000" # sans préfixe ni port : le port par défaut du serveur
 	return {"ws": ("wss://" if secure else "ws://") + hostport + "/ws", "code": code}

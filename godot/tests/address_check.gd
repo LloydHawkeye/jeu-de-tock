@@ -5,15 +5,14 @@ extends SceneTree
 const D = preload("res://scripts/tock_data.gd")
 
 const CASES := [
-	["https://life-fuji-punch-shipments.trycloudflare.com/?room=LMEN5", "wss://life-fuji-punch-shipments.trycloudflare.com/ws", "LMEN5"],
-	["wss://abc-def.trycloudflare.com/ws", "wss://abc-def.trycloudflare.com/ws", ""],
+	["https://tock.example.com/?room=LMEN5", "wss://tock.example.com/ws", "LMEN5"],
+	["wss://tock.example.com/ws", "wss://tock.example.com/ws", ""],
 	["  http://192.168.1.12:3000/?room=ab2cd  ", "ws://192.168.1.12:3000/ws", "AB2CD"],
 	["192.168.1.12", "ws://192.168.1.12:3000/ws", ""],
 	["192.168.1.12:3001", "ws://192.168.1.12:3001/ws", ""],
-	["abc-def.trycloudflare.com", "wss://abc-def.trycloudflare.com/ws", ""],
+	["monpc.local", "ws://monpc.local:3000/ws", ""],
 	["localhost", "ws://localhost:3000/ws", ""],
 	["ws://localhost:3000/ws", "ws://localhost:3000/ws", ""],
-	["https://amis.example/tock/?server=wss%3A%2F%2Fmon.serveur%2Fws&room=QWERT", "wss://mon.serveur/ws", "QWERT"],
 	["http://127.0.0.1:3002/#regles", "ws://127.0.0.1:3002/ws", ""],
 	["", "", ""],
 ]

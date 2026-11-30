@@ -91,10 +91,9 @@ export async function playFullOnlineGame(t, base) {
   const alice = new TestClient(url, { name: 'Alice', autoplay: false });
   await alice.open();
   await alice.waitFor((m) => m.t === 'welcome');
-  // Adresses à partager (tunnel cloudflared, réseau local) et type de serveur.
+  // Adresses du réseau local à partager.
   const info = alice.serverInfo ?? (await alice.waitFor((m) => m.t === 'server_info'));
   assert.ok(Array.isArray(info.lanUrls));
-  assert.ok(['node', 'godot'].includes(info.host));
   alice.send({ t: 'create', name: 'Alice' });
   const created = await alice.waitFor((m) => m.t === 'state');
   const code = created.room.code;

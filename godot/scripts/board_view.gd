@@ -316,10 +316,6 @@ func play(events: Array, final_pawns: Array, final_fresh: Array) -> bool:
 	return true
 
 
-func is_animating() -> bool:
-	return not _steps.is_empty()
-
-
 ## Abandonne l'animation en cours (le plateau passe directement à l'état final).
 func finish_animation() -> void:
 	if _steps.is_empty():

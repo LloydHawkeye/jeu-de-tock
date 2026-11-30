@@ -63,23 +63,11 @@ Il faut les modèles d'export de Godot 4.6, à installer une fois depuis le menu
 
 ### Avec le serveur Node (version web seule)
 
-Il faut **Node.js 18 ou plus récent**. Double-clique sur l'un des deux fichiers à la racine :
+Il faut **Node.js 18 ou plus récent**. Double-clique sur **`jouer-en-local.bat`** à la racine : il lance le serveur et ouvre le jeu dans le navigateur, pour les joueurs sur le même Wi-Fi. Dans le salon, « Copier » donne le lien à leur envoyer. La version web ne joue pas par Internet : en ligne, on joue avec le jeu Godot.
 
-- **`jouer-en-ligne.bat`** : lance le serveur et un tunnel Cloudflare gratuit (sans compte), puis ouvre le jeu dans le navigateur. Dans le salon, « Copier » donne le lien Internet à envoyer aux amis.
-- **`jouer-en-local.bat`** : même chose sans tunnel, pour les joueurs sur le même Wi-Fi.
+Ferme la fenêtre noire pour tout arrêter. En ligne de commande : `cd server`, `npm install`, puis `npm start`.
 
-Ferme la fenêtre noire pour tout arrêter. En ligne de commande : `cd server`, `npm install`, puis `npm start` (local) ou `npm run online` (Internet).
-
-### Serveur permanent
-
-Héberge le dossier `server/` chez un hébergeur Node.js qui accepte les WebSockets (Render, Railway, Fly.io, un VPS…). Exemple avec Render :
-
-- créer un *Web Service* à partir du dépôt, avec le *Root Directory* `server` ;
-- *Build Command* : `npm install` ; *Start Command* : `npm start`.
-
-Partage ensuite `https://ton-app.onrender.com`. Dans Godot, colle `wss://ton-app.onrender.com/ws` dans « Réseau local (même Wi-Fi) et serveur ».
-
-> Les parties sont gardées en mémoire : elles sont perdues si le serveur (ou le jeu Godot hôte) s'arrête. Les hébergements gratuits se mettent en veille après un moment d'inactivité, et le premier chargement est alors un peu lent.
+> Les parties sont gardées en mémoire : elles sont perdues si le serveur (ou le jeu Godot qui héberge) s'arrête.
 
 ## Parties
 
@@ -112,14 +100,12 @@ Les cartes affichent leur pouvoir. Sans images, le jeu les dessine lui-même. Le
 ## Organisation du code
 
 ```
-jouer-en-ligne.bat     serveur Node + tunnel cloudflared (Internet, version web seule)
-jouer-en-local.bat     serveur Node seul (même Wi-Fi)
+jouer-en-local.bat     serveur Node pour le même Wi-Fi (version web)
 server/                serveur Node.js (autorité de la partie)
   src/engine.js        moteur de règles (pur, testé)
   src/bot.js           IA des bots / pilote automatique
   src/rooms.js         parties privées, places, reconnexion, chat
   src/server.js        HTTP (sert web/) + WebSocket /ws
-  src/online.js        serveur + tunnel cloudflared (npm run online)
   test/                tests du moteur, d'une partie en ligne complète et du jeu Godot
 web/                   client web (HTML/CSS/JS, sans étape de build)
 godot/                 jeu Godot 4.6 (GDScript, interface construite en code)

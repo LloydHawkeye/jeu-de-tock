@@ -27,7 +27,7 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`), ou, pour une p
 | `t` | Contenu |
 |---|---|
 | `welcome` | `clientId` (à conserver), `name`, `roomCode` (ou `null`). |
-| `server_info` | `publicUrl` (adresse publique du serveur Node, tunnel cloudflared de `npm run online`, ou `null` ; toujours `null` pour le jeu Godot), `lanUrls` (adresses du réseau local, ex. `http://192.168.1.12:3000` ; vide quand le jeu Godot héberge une partie en ligne seulement), `host` (`'node'` ou `'godot'`). Envoyé après `welcome`, puis à chaque ouverture ou fermeture du tunnel : sert à afficher les liens d'invitation. |
+| `server_info` | `lanUrls` (adresses du réseau local, ex. `http://192.168.1.12:3000` ; vide quand le jeu Godot héberge une partie en ligne seulement). Envoyé après `welcome` : sert à afficher les liens d'invitation. |
 | `state` | `room`, `game` (ou `null` dans le salon) et `me` (ou `null` pour un spectateur). Envoyé à chaque changement. |
 | `closed` | `message` (en français, traduit par le client). Jeu Godot qui héberge : l'hébergement s'arrête (« L'hôte a arrêté la partie. », « L'hôte a fermé le jeu. »). Le client revient à l'accueil et ne se reconnecte pas. |
 | `chat` | `message: {from, seat, text, ts, system?}` |

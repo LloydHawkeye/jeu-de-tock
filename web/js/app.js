@@ -9,9 +9,7 @@ import { t, tm, setLang, getLang, defaultLang, translatePage, LANGS } from './i1
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const params = new URLSearchParams(location.search);
-const SERVER = params.get('server'); // ex. ?server=wss://mon-serveur.example/ws
-const WS_URL = SERVER || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
-const HTTP_BASE = SERVER ? SERVER.replace(/^ws/, 'http').replace(/\/ws\/?$/, '') : '';
+const WS_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
 
 const store = {
   get(k, d = null) {
@@ -58,7 +56,7 @@ const S = {
   me: null,
   chat: [],
   autoJoin: (params.get('room') || '').toUpperCase(),
-  serverInfo: { publicUrl: null, lanUrls: [] },
+  serverInfo: { lanUrls: [] },
 };
 const ui = {
   screen: 'home',
@@ -163,7 +161,7 @@ function onMessage(msg) {
       enqueue(msg);
       break;
     case 'server_info':
-      S.serverInfo = { publicUrl: msg.publicUrl || null, lanUrls: msg.lanUrls || [], host: msg.host || 'node' };
+      S.serverInfo = { lanUrls: msg.lanUrls || [] };
       if (ui.screen === 'lobby') renderLobby();
       break;
     case 'chat':
@@ -212,7 +210,6 @@ function onMessage(msg) {
 function urlFor(code) {
   const p = new URLSearchParams();
   if (code) p.set('room', code);
-  if (SERVER) p.set('server', SERVER);
   const q = p.toString();
   return location.pathname + (q ? `?${q}` : '');
 }
@@ -505,20 +502,23 @@ function renderHome() {
 // ------------------------------------------------------------------------ invitations
 const isLocalPage = () => ['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname);
 
-/** Adresse de base à donner aux amis : tunnel cloudflared, sinon réseau local, sinon la page actuelle. */
+/** Adresse de base à donner aux amis : celle du réseau local si la page est ouverte sur l'ordinateur qui héberge,
+ * sinon celle de la page. */
 function inviteBase() {
-  if (S.serverInfo.publicUrl) return S.serverInfo.publicUrl.replace(/\/$/, '');
-  if (!SERVER && isLocalPage() && S.serverInfo.lanUrls.length) return S.serverInfo.lanUrls[0];
-  return SERVER ? HTTP_BASE : location.origin;
+  return isLocalPage() && S.serverInfo.lanUrls.length ? S.serverInfo.lanUrls[0] : location.origin;
 }
 function webInviteLink(code) {
-  if (SERVER && !S.serverInfo.publicUrl)
-    return `${location.origin}${location.pathname}?server=${encodeURIComponent(SERVER)}&room=${code}`;
   return `${inviteBase()}/?room=${code}`;
 }
 function godotAddress() {
-  if (SERVER && !S.serverInfo.publicUrl) return SERVER;
   return `${inviteBase().replace(/^http/, 'ws')}/ws`;
+}
+/** Conseil sous les liens, sur l'ordinateur qui héberge. Par Internet, on ne joue qu'avec une partie en ligne (Epic
+ * Online Services), créée depuis l'accueil du jeu Godot et réservée à ses joueurs. */
+function inviteHint() {
+  if (!isLocalPage()) return '';
+  const online = t("Pour jouer par Internet, crée une partie en ligne depuis l'accueil du jeu Godot.");
+  return S.serverInfo.lanUrls.length ? `${t('Ce lien marche pour les joueurs sur le même Wi-Fi.')} ${online}` : online;
 }
 async function copyText(text, what) {
   try {
@@ -539,18 +539,7 @@ function renderLobby() {
   setText('#lobby-code', room.code);
   setText('#invite-web', webInviteLink(room.code));
   setText('#invite-godot', godotAddress());
-  const godotHost = S.serverInfo.host === 'godot';
-  setText('#invite-hint', S.serverInfo.publicUrl
-    ? godotHost
-      ? t("Lien Internet (tunnel cloudflared) : il marche tant que le jeu Godot de l'hôte reste ouvert, et change à chaque lancement.")
-      : t('Lien Internet (tunnel cloudflared) : il marche tant que la fenêtre du serveur reste ouverte, et change à chaque lancement.')
-    : isLocalPage() && !SERVER
-      ? S.serverInfo.lanUrls.length
-        ? godotHost
-          ? t("Ce lien marche pour les joueurs sur le même Wi-Fi. Pour jouer par Internet, ouvre l'accès Internet dans le jeu Godot.")
-          : t('Ce lien marche pour les joueurs sur le même Wi-Fi. Pour jouer par Internet, lance jouer-en-ligne.bat.')
-        : t('Pour inviter des amis, lance jouer-en-ligne.bat (Internet) ou jouer-en-local.bat (même Wi-Fi).')
-      : '');
+  setText('#invite-hint', inviteHint());
   const host = room.youAreHost;
   const order = [0, 2, 1, 3];
   const seatsHtml = order
@@ -1128,7 +1117,7 @@ async function applyLang(l) {
   await setLang(l);
   store.set('tock.lang', getLang());
   translatePage();
-  await loadCardImages(HTTP_BASE, getLang());
+  await loadCardImages(getLang());
   renderOptions();
   if (ui.screen === 'home') renderHome();
   render();
@@ -1166,7 +1155,7 @@ applyCardSize();
 $('#home-name').value = S.name;
 renderConn();
 // Les images arrivent après le premier affichage : la main et la carte du centre sont alors redessinées.
-loadCardImages(HTTP_BASE, getLang()).then(() => {
+loadCardImages(getLang()).then(() => {
   if (ui.screen === 'game') renderGame();
 });
 net.connect();

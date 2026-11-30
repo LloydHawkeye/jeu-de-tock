@@ -94,6 +94,15 @@ test('Godot en ligne (EOS) : l’hôte retourne à l’accueil et arrête, l’i
   assert.doesNotMatch(guest.log.text, /ouverte ailleurs/);
 });
 
+test('Godot en ligne (EOS) : l’hôte quitte son salon, retour à l’accueil (pas de salon fantôme)', { skip: skipEos, timeout: 120_000 }, () => {
+  const out = execFileSync(GODOT, ['--headless', '--path', project, '--', '--autotest', '--online-host=private', '--leave-lobby', '--name=Hote', '--eos-cache=test-hote'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 110_000,
+  });
+  assert.match(out, /fin \(0\) : retour à l'accueil/, out.slice(-2000));
+});
+
 test('Godot héberge sur le réseau local : partie complète jouée par WebSocket', { skip }, async (t) => {
   const port = 3700 + Math.floor(Math.random() * 200);
   const proc = spawn(GODOT, ['--headless', '--path', project, '--', '--host-only', `--port=${port}`, '--bot-delay=1', '--grace-ms=200'], {

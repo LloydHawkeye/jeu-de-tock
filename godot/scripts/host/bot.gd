@@ -12,7 +12,6 @@ const BOT_LEVELS := {
 	"moyen": {"noise": 10.0, "blunder": 0.1, "exchange_noise": 8.0, "random_exchange": false},
 	"fort": {"noise": 0.6, "blunder": 0.0, "exchange_noise": 0.0, "random_exchange": false},
 }
-const BOT_LEVEL_NAMES := ["facile", "moyen", "fort"]
 const DEFAULT_BOT_LEVEL := "moyen"
 
 

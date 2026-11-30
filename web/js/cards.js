@@ -78,9 +78,9 @@ const ALIASES = { ROI: 'K', DAME: 'Q', VALET: 'J', AS: 'A', DOS: 'BACK', JOKER: 
  * Charge les images de cartes du serveur : celles de web/assets/cards/, puis, dans une autre langue, celles de
  * son dossier (web/assets/cards/en/…) qui les remplacent carte par carte.
  */
-export async function loadCardImages(httpBase = '', lang = 'fr') {
+export async function loadCardImages(lang = 'fr') {
   try {
-    const res = await fetch(`${httpBase}/api/cards`, { cache: 'no-cache' });
+    const res = await fetch('/api/cards', { cache: 'no-cache' });
     if (!res.ok) return;
     const { base, files, langs } = await res.json();
     images.clear();
@@ -89,7 +89,7 @@ export async function loadCardImages(httpBase = '', lang = 'fr') {
         let key = f.replace(/\.[^.]+$/, '').toUpperCase();
         const m = key.match(/^(ROI|DAME|VALET|AS|DOS|JOKER)(.?)$/);
         if (m) key = ALIASES[m[1]] + m[2];
-        images.set(key, `${httpBase}${dir}${encodeURIComponent(f)}`);
+        images.set(key, `${dir}${encodeURIComponent(f)}`);
       }
     };
     add(base, files);
