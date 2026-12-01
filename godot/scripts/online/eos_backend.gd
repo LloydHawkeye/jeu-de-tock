@@ -60,6 +60,33 @@ func login_async(display_name: String) -> String:
 	return HAuth.product_user_id
 
 
+## La connexion anonyme dure une heure. L'extension la renouvelle une fois, un peu avant la fin ; si ce renouvellement
+## échoue (coupure à ce moment-là), personne ne réessaie : c'est à online.gd de le faire (relogin_async).
+func watch_login(on_expiring: Callable, on_logged_out: Callable, on_logged_in: Callable) -> void:
+	IEOS.connect_interface_auth_expiration.connect(on_expiring)
+	HAuth.logged_out_connect.connect(on_logged_out)
+	HAuth.logged_in_connect.connect(on_logged_in)
+
+
+## À la sortie du jeu, avant l'arrêt d'EOS : plus aucun rappel vers online.gd.
+func unwatch_login(on_expiring: Callable, on_logged_out: Callable, on_logged_in: Callable) -> void:
+	IEOS.connect_interface_auth_expiration.disconnect(on_expiring)
+	HAuth.logged_out_connect.disconnect(on_logged_out)
+	HAuth.logged_in_connect.disconnect(on_logged_in)
+
+
+func current_user() -> String:
+	return HAuth.product_user_id
+
+
+## Nouvelle connexion avec le même identifiant d'appareil (le joueur garde le même identifiant chez Epic).
+func relogin_async() -> String:
+	var opts = HAuth._last_connect_login_opts
+	if opts == null or not await HAuth.login_game_services_async(opts):
+		return ""
+	return HAuth.product_user_id
+
+
 ## Annonce d'une partie : un salon EOS dont l'hôte est le seul membre (les joueurs s'y connectent en P2P,
 ## sans y entrer). Renvoie le salon (HLobby) ou null.
 func create_lobby_async(attrs: Dictionary):

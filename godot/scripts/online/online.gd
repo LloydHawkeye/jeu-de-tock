@@ -33,6 +33,8 @@ const CONNECT_TIMEOUT_MS := 25000
 ## signale qu'à l'un des deux). Le joueur se reconnecte ; chez l'hôte, son délai de retour commence.
 const PING_EVERY_MS := 2500
 const SILENCE_MS := 10000
+## Connexion à Epic (une heure) : temps laissé au renouvellement de l'extension, puis entre nos essais.
+const RENEW_CHECK_MS := 15000
 ## Jeu figé (PC en veille, fenêtre bloquée) plus longtemps que ça : ce temps ne compte pas comme un silence de l'autre.
 const FRAME_GAP_MS := 1500
 ## Nom donné à Epic à la connexion (obligatoire) : pas celui du joueur, qui ne passe que par la partie.
@@ -57,6 +59,7 @@ var ad_lobby = null # salon EOS (HLobby) de l'annonce
 var ad_attrs := {}
 var _ad_busy := false
 var _ad_next := 0
+var _ad_fails := 0
 
 # ------------------------------------------------------------------ joueur
 var client_peer: MultiplayerPeer = null
@@ -67,6 +70,11 @@ var _client_buf := PackedByteArray()
 var _client_seen := 0 # dernier message de l'hôte
 var _client_ping_at := 0
 var _last_frame := 0
+var _login_at := 0 # dernière connexion à Epic réussie
+var _renew_at := 0 # prochain essai de renouvellement (0 : rien à faire)
+var _renewing := false
+var _watching := false
+var _connect_fails := 0 # connexions P2P à l'hôte ratées de suite
 var debug_mute_until := 0 # tests : rien n'est ni lu ni envoyé jusque-là (connexion muette)
 
 var _platform_ok := false
@@ -172,9 +180,71 @@ func _start_async() -> void:
 		return
 	product_user_id = puid
 	state = "ready"
+	_login_at = Time.get_ticks_msec()
+	if not _watching:
+		_watching = true
+		backend.watch_login(_on_login_expiring, _on_logged_out, _on_logged_in)
 	print("[en ligne] connecté à Epic Online Services")
 	Journal.add("connecté à Epic Online Services")
 	changed.emit()
+
+
+## Epic prévient que la connexion va expirer. L'extension la renouvelle ; on vérifie un peu plus tard.
+func _on_login_expiring(_data: Dictionary) -> void:
+	Journal.add("connexion à Epic bientôt expirée : renouvellement")
+	print("[en ligne] connexion à Epic bientôt expirée : renouvellement")
+	_renew_at = Time.get_ticks_msec() + RENEW_CHECK_MS
+
+
+func _on_logged_out() -> void:
+	Journal.add("connexion à Epic perdue")
+	print("[en ligne] connexion à Epic perdue")
+	if _renew_at == 0:
+		_renew_at = Time.get_ticks_msec() + 1000
+
+
+func _on_logged_in() -> void:
+	_login_at = Time.get_ticks_msec()
+	_renew_at = 0
+	Journal.add("connexion à Epic établie ou renouvelée")
+	_check_identity.call_deferred()
+	var changed_id: bool = backend.current_user() != product_user_id
+	print("[en ligne] connexion à Epic établie ou renouvelée, identifiant %s" % ("CHANGÉ" if changed_id else "inchangé"))
+
+
+## Renouvelle la connexion à Epic jusqu'à ce que ça marche : sans elle, plus aucun message ne passe.
+func _renew_async() -> void:
+	_renewing = true
+	_renew_at = Time.get_ticks_msec() + RENEW_CHECK_MS
+	var puid: String = await backend.relogin_async()
+	_renewing = false
+	if puid == "":
+		Journal.add("renouvellement de la connexion à Epic raté : nouvel essai bientôt")
+		return
+	_renew_at = 0
+	_connect_fails = 0
+	_check_identity()
+
+
+## Un autre Tock lancé sur ce PC remplace l'identifiant d'appareil : au renouvellement, Epic nous donne alors un autre
+## identifiant, et l'ancien ne vaut plus rien au bout de l'heure. L'hôte rouvre sa porte et son annonce sous le nouveau (les
+## joueurs le retrouvent par le code de la partie) ; un joueur se reconnecte à son hôte.
+func _check_identity() -> void:
+	var puid: String = backend.current_user()
+	if puid == "" or puid == product_user_id:
+		return
+	Journal.add("identifiant Epic changé : reconnexion")
+	print("[en ligne] identifiant Epic changé : reconnexion")
+	product_user_id = puid
+	if host_peer != null:
+		var code := ad_code
+		host_stop()
+		ad_lobby = null # l'annonce de l'ancien identifiant ne peut plus être ni changée ni retirée
+		ad_attrs = {}
+		if host_start() and code != "":
+			advertise(code, ad_public, ad_lang)
+	elif client_peer != null:
+		_client_lost()
 
 
 func _fail(why: String) -> void:
@@ -432,8 +502,16 @@ func _poll_ad() -> void:
 		_ad_busy = false
 		if ok:
 			ad_attrs = want
+			_ad_fails = 0
 		else:
 			_ad_next = Time.get_ticks_msec() + 10000
+			_ad_fails += 1
+			if _ad_fails >= 3:
+				# Annonce disparue chez Epic (connexion perdue un moment) : on en refait une.
+				Journal.add("annonce perdue : nouvelle annonce")
+				_ad_fails = 0
+				ad_lobby = null
+				ad_attrs = {}
 
 
 ## L'annonce est en ligne (la partie peut être trouvée).
@@ -532,6 +610,7 @@ func _on_client_peer_connected(id: int, pid: int) -> void:
 		_client_up = true
 		_client_seen = Time.get_ticks_msec()
 		_client_ping_at = 0
+		_connect_fails = 0
 		client_connected.emit()
 
 
@@ -581,6 +660,10 @@ func client_send(text: String) -> bool:
 func _client_lost() -> void:
 	if client_peer == null:
 		return
+	if not _client_up:
+		_connect_fails += 1
+		if _connect_fails >= 3 and _renew_at == 0 and Time.get_ticks_msec() - _login_at > 60000:
+			_renew_at = Time.get_ticks_msec() # la connexion à Epic est peut-être en cause
 	Journal.add("P2P avec l'hôte %s" % ("perdu" if _client_up else "impossible"))
 	client_close()
 	client_disconnected.emit()
@@ -634,6 +717,8 @@ func _process(_delta: float) -> void:
 	if client_peer != null:
 		_poll_client()
 	if state == "ready":
+		if _renew_at > 0 and now >= _renew_at and not _renewing:
+			_renew_async()
 		_poll_ad()
 
 
@@ -676,6 +761,9 @@ func quit_game(exit_code := 0) -> void:
 func _exit_tree() -> void:
 	_quitting = true
 	if backend != null:
+		if _watching:
+			_watching = false
+			backend.unwatch_login(_on_login_expiring, _on_logged_out, _on_logged_in)
 		client_close()
 		_retire(host_peer)
 		host_peer = null

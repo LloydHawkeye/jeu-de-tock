@@ -147,6 +147,8 @@ var autotest_wait_humans := 1 # l'hôte lance la partie quand ce nombre de joueu
 var autotest_restart_after := 0 # quitter puis relancer une partie après N coups (même hébergement)
 var restarted := false
 var autotest_limit := 40
+var autotest_soak := 0.0 # --soak=SECONDES : parties enchaînées (revanches), avec la mémoire toutes les 30 s (test d'endurance)
+var autotest_games := 0
 var autotest_moves := 0
 var screenshot_path := ""
 var tour_dir := ""
@@ -279,7 +281,11 @@ func _ready() -> void:
 	if fullscreen and not autotest:
 		_set_fullscreen(true)
 	if autotest:
-		get_tree().create_timer(240.0).timeout.connect(func(): _autotest_finish(1, "délai dépassé"))
+		if autotest_soak > 0:
+			get_tree().create_timer(autotest_soak, true, false, true).timeout.connect(func(): _autotest_finish(0, "endurance : %d partie(s), %d coups" % [autotest_games, autotest_moves]))
+			_soak_stats()
+		else:
+			get_tree().create_timer(240.0).timeout.connect(func(): _autotest_finish(1, "délai dépassé"))
 		if tour_dir != "":
 			DirAccess.make_dir_recursive_absolute(tour_dir)
 			await _tour_shot("1-accueil")
@@ -681,6 +687,11 @@ func _parse_args() -> void:
 			autotest_invite = a.substr(9)
 		elif a.begins_with("--join="):
 			autotest_join = a.substr(7).to_upper()
+		elif a.begins_with("--soak="):
+			autotest_soak = float(a.substr(7))
+			autotest_limit = 1 << 30
+		elif a.begins_with("--speed="):
+			Engine.time_scale = float(a.substr(8))
 		elif a.begins_with("--moves="):
 			autotest_limit = int(a.substr(8))
 		elif a.begins_with("--screenshot="):
@@ -2011,6 +2022,7 @@ func _process_queue() -> void:
 		room = r if r is Dictionary else {}
 		if str(room.get("code", "")) != prev_code or not (prev.is_empty() == (not (msg.get("game") is Dictionary))):
 			Journal.add("salon %s, %s, ma place %s" % [room.get("code", "-"), room.get("status", "-"), _seat()])
+		Net.eos_code = str(room.get("code", ""))
 		_remember_game()
 		autopilot_at = {}
 		var sv: Array = room.get("seats", [])
@@ -3615,6 +3627,12 @@ func _autotest_step() -> void:
 		return
 	if game.is_empty() or me.is_empty():
 		return
+	if game.get("phase") == "over" and autotest_soak > 0:
+		if room.get("status") == "finished" and room.get("youAreHost", false):
+			autotest_games += 1
+			await get_tree().create_timer(1.0).timeout
+			Net.send_msg({"t": "start"})
+		return
 	if game.get("phase") == "over":
 		_autotest_finish(0, "partie terminée")
 		return
@@ -3729,6 +3747,18 @@ func _check_lang_switch() -> void:
 		k += 1
 	print("[autotest] langue %s → %s : %d carte(s), %d restée(s) dans l'ancienne" % [first, L.lang, k, old])
 	_autotest_finish(0 if k > 0 and old == 0 else 1, "langue changée en partie")
+
+
+## Test --soak : mémoire et objets, toutes les 30 s (temps réel).
+func _soak_stats() -> void:
+	var t0 := Time.get_ticks_msec()
+	while true:
+		await get_tree().create_timer(30.0, true, false, true).timeout
+		if "--force-renew" in OS.get_cmdline_user_args():
+			Online._on_logged_out() # comme si Epic avait coupé la connexion : elle doit se renouveler sans gêner la partie
+		print("[endurance] %d s, %d partie(s), %d coups, mémoire %.1f Mo, objets %d, nœuds %d, orphelins %d, ressources %d, pairs fermés %d, connecté %s" % [(Time.get_ticks_msec() - t0) / 1000, autotest_games, autotest_moves,
+			Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, Performance.get_monitor(Performance.OBJECT_COUNT), Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+			Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT), Online._retired.size(), "oui" if connected else "non"])
 
 
 ## Test --leave-lobby : 3 s après « Quitter », on doit être à l'accueil, sans salon fantôme.

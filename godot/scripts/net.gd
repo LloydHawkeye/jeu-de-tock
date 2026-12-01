@@ -20,6 +20,9 @@ var _eos := false # url en eos:// : la connexion passe par Online
 var _eos_up := false
 var _attempt := 0
 var _online_hooked := false
+## Code de la partie en ligne : si l'hôte reste injoignable, on le cherche par ce code (son identifiant Epic a pu changer).
+var eos_code := ""
+var _eos_fails := 0
 
 
 func connect_to(new_url: String) -> void:
@@ -92,6 +95,13 @@ func _open_eos(attempt: int) -> void:
 	var ok: bool = await Online.ensure_ready_async()
 	if attempt != _attempt or not _want:
 		return # autre connexion demandée entre-temps
+	if ok and _eos_fails >= 2 and eos_code != "":
+		_eos_fails = 0
+		var g: Dictionary = await Online.find_code_async(eos_code)
+		if attempt != _attempt or not _want:
+			return
+		if not g.has("error"):
+			url = EOS_SCHEME + str(g["owner"])
 	if not ok or not Online.client_open(eos_host(url)):
 		_schedule_retry()
 
@@ -100,6 +110,7 @@ func _on_eos_connected() -> void:
 	if not _eos:
 		return
 	_eos_up = true
+	_eos_fails = 0
 	_retry_delay = 0.5
 	connected.emit()
 
@@ -111,6 +122,8 @@ func _on_eos_disconnected() -> void:
 	_eos_up = false
 	if was_up:
 		disconnected.emit()
+	else:
+		_eos_fails += 1
 	_schedule_retry()
 
 
