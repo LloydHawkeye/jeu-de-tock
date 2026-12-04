@@ -847,7 +847,8 @@ func _draw() -> void:
 	var bobs := {}
 	for v in _order:
 		var r0 := "%d.%d" % [v.x, v.y]
-		var mov0 := movable.has(r0) and calm
+		# Un pion qui va être mangé (même un des siens, encore jouable) perd son halo : seul le rouge compte.
+		var mov0 := movable.has(r0) and calm and not caps.has(r0)
 		var strong := mov0 or selected == r0
 		if not strong and not (hints.has(r0) and calm):
 			continue
@@ -864,7 +865,7 @@ func _draw() -> void:
 		var base_c: Vector2 = _disp[s3][i3]
 		var k3: float = _lift[s3][i3]
 		var r3 := "%d.%d" % [s3, i3]
-		var mov := movable.has(r3) and calm
+		var mov := movable.has(r3) and calm and not caps.has(r3)
 		var bob: float = bobs.get(r3, 0.0)
 		var keep := mov or selected == r3 or caps.has(r3) or swap_t.has(r3) or hints.has(r3)
 		var f := 0.5 if dim_others and not keep else 1.0
@@ -873,7 +874,9 @@ func _draw() -> void:
 		if selected == r3:
 			_ring(c, PAWN_R + 8.0, D.GOLD, 5.0, false)
 		elif caps.has(r3):
-			_ring(c, PAWN_R + 8.0, Color("#ff4545"), 5.0, false)
+			# Liseré clair entre le pion et le rouge : le contour reste visible sur un pion rouge.
+			_ring(c, PAWN_R + 8.0, Color(1, 0.96, 0.86), 9.0, false)
+			_ring(c, PAWN_R + 9.0, Color("#ff3030"), 5.0, false)
 		elif swap_t.has(r3):
 			_ring(c, PAWN_R + 8.0, Color("#7fe3ff"), 4.0, true)
 		elif mov:
