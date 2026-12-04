@@ -1,7 +1,7 @@
 ## Plateau du Tock dessiné comme un vrai plateau en bois : piste en étoile (X) dont les pointes
 ## sont dans les coins, encoches en V au milieu des côtés, cases numérotées 1 à 18, maisons en
 ## diagonale depuis la pointe (le « pieu », case 16), départ coloré (case 18), enclos le long des bords.
-## Même géométrie que le client web (web/js/board.js). Le joueur local est en bas à gauche.
+## Le joueur local est en bas à gauche.
 extends Control
 
 const D = preload("res://scripts/tock_data.gd")

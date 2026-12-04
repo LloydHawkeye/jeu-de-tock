@@ -1,6 +1,6 @@
 # Règles du Tock
 
-Ces règles sont celles appliquées par le serveur (`server/src/engine.js`). Les règles du Tock varient d'une famille et d'un fabricant à l'autre. Les choix faits ici sont signalés par 🔧, et plusieurs sont réglables par l'hôte de la partie. Par défaut, c'est la **règle classique** : le **Roi** mange tous les pions sur son passage. 🔧 Variante de la table : c'est le **7** qui mange tout.
+Ces règles sont celles appliquées par le jeu (`godot/scripts/host/engine.gd`, testé par `godot/tests/rules_check.gd`). Les règles du Tock varient d'une famille et d'un fabricant à l'autre. Les choix faits ici sont signalés par 🔧, et plusieurs sont réglables par l'hôte de la partie. Par défaut, c'est la **règle classique** : le **Roi** mange tous les pions sur son passage. 🔧 Variante de la table : c'est le **7** qui mange tout.
 
 ## Matériel et équipes
 
@@ -70,7 +70,7 @@ Règle classique (par défaut) : le **Roi** mange tous les pions qu'il dépasse 
 ## Déplacements
 
 - On **saute librement** par-dessus les pions, sauf les pions protégés.
-- **Manger** : un pion qui termine son déplacement sur une case occupée renvoie l'occupant dans son enclos, **même s'il s'agit du partenaire**. On ne peut pas s'arrêter sur son propre pion.
+- **Manger** : un pion qui termine son déplacement sur une case occupée renvoie l'occupant dans son enclos, **même s'il s'agit du partenaire**. 🔧 On peut aussi s'arrêter sur son propre pion, qui retourne alors dans son enclos : le jeu demande de confirmer ce coup (une stratégie possible, par exemple pour débloquer un autre pion).
 - **Sortir un pion** (As ou Roi) : le pion va sur sa case départ. Un pion d'une autre couleur qui s'y trouve est mangé. Impossible si un de ses propres pions occupe déjà la case départ.
 - **Pion protégé** 🛡 : un pion qui vient de sortir et qui est encore sur sa case départ ne peut être ni mangé, ni dépassé, ni visé par le Valet d'un autre joueur. Il **bloque tout le monde**, même son propriétaire. Son propriétaire peut, lui, le faire partir avec un Valet (voir plus bas). La protection disparaît dès qu'il bouge, même s'il revient plus tard sur cette case.
 - **Le 4** recule sur la piste. On n'entre jamais dans la maison à reculons, et un pion dans la maison ne recule pas.
@@ -90,7 +90,7 @@ Quand ses 4 pions sont rentrés, un joueur continue à jouer ses cartes, mais **
 
 ## Fin de partie
 
-La partie s'arrête dès qu'une équipe a ses 8 pions dans ses maisons, même au milieu d'un 7. L'hôte peut alors relancer une partie.
+La partie s'arrête dès qu'une équipe a ses 8 pions dans ses maisons. Le 7 se joue toujours en entier : on ne peut pas rentrer le dernier pion de l'équipe avec une partie du 7 et laisser le reste. L'hôte peut alors relancer une partie.
 
 ---
 

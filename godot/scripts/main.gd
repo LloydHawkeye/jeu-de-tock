@@ -1,10 +1,9 @@
-## Client Godot du Tock : écrans accueil / salon / partie. On y joue en ligne (Epic Online Services, en P2P :
-## autoload Online, scripts/online/), sur le réseau local (ce jeu héberge : autoload Host, scripts/host/), ou
-## sur un serveur (Node, dossier ../server, ou un autre jeu Godot).
+## Jeu du Tock : écrans accueil / salon / partie. On y joue en ligne (Epic Online Services, en P2P :
+## autoload Online, scripts/online/) ou sur le réseau local (un des jeux héberge : autoload Host, scripts/host/).
 ## Toute l'interface est construite en code pour rester lisible sans l'éditeur.
 ##
 ## Arguments utiles (après « -- ») :
-##   --server=ws://hote:3000/ws   serveur à utiliser
+##   --server=ws://hote:3000/ws   adresse du réseau local à utiliser (jeu qui héberge)
 ##   --name=Ginette               nom du joueur
 ##   --fresh-id                   nouvel identifiant de joueur (chaque fenêtre ouverte en même temps sur un PC prend
 ##                                déjà le sien : voir _other_instance_running) ; --client-id=… : identifiant imposé (test)
@@ -32,10 +31,13 @@ const Credits = preload("res://scripts/credits.gd")
 const Journal = preload("res://scripts/journal.gd")
 
 const CONFIG_PATH := "user://tock.cfg"
-const DEFAULT_SERVER := "ws://localhost:3000/ws"
+## Adresse du réseau local : vide tant que le joueur n'en a pas collé une (jusqu'à la 1.2.2, le serveur Node de
+## cet ordinateur, ws://localhost:3000/ws, remplacé à la lecture de tock.cfg par OLD_DEFAULT_SERVER).
+const DEFAULT_SERVER := ""
+const OLD_DEFAULT_SERVER := "ws://localhost:3000/ws"
 const IMAGE_EXT := ["png", "jpg", "jpeg", "webp", "svg"]
 const ALIASES := {"ROI": "K", "DAME": "Q", "VALET": "J", "AS": "A", "DOS": "BACK", "JOKER": "JK"}
-const BOT_LEVELS := ["facile", "moyen", "fort"]
+const BOT_LEVELS := ["facile", "moyen", "fort", "expert"]
 const BASE_SIZE := Vector2i(1280, 800) # taille de référence de l'interface (project.godot)
 const HAND_ZOOM := 1.3 # cartes de la main plus grandes que CardView.BASE_SIZE, pour bien se lire
 ## Hauteur de la main (à ×1) : une carte (134) et la place de la soulever quand elle est choisie (16).
@@ -79,6 +81,8 @@ var absent_text: Label
 var absent_button: Button
 var absent_seats: Array = []
 var top_spacer: Control
+var table_rules: PanelContainer # rappel des règles de la table, à gauche du plateau
+var table_rules_text: RichTextLabel
 var awaited_key := "" # ce qu'on attend (donne, phase, joueur) et depuis quand
 var awaited_since := 0
 var absent_tick := 0
@@ -89,8 +93,7 @@ var chat_tab := "log"
 var win_closed_for := ""
 var game_serial := 0 # augmente à chaque nouvelle partie reçue
 var card_textures := {}
-var card_files := {} # clé de carte → image du client web intégré, décodée à sa première utilisation (_tex)
-var cards_base := "" # serveur dont les images de cartes ont déjà été demandées
+var card_files := {} # clé de carte → image intégrée au jeu (assets/cards/), décodée à sa première utilisation (_tex)
 var fresh_id := false
 ## Identifiant de joueur gardé dans tock.cfg (pour reprendre sa place après avoir relancé le jeu). Chaque jeu ouvert en
 ## même temps sur ce PC prend le sien (voir _other_instance_running) : avec le même, deux fenêtres dans une même partie
@@ -177,7 +180,7 @@ var btn_online_join: Button
 var games_box: VBoxContainer # liste des parties publiques
 var btn_games_refresh: Button
 var local_toggle: Button
-var local_box: VBoxContainer # section « Réseau local et serveur » (repliée par défaut)
+var local_box: VBoxContainer # section « Réseau local » (repliée par défaut)
 var games_refresh_at := 0 # prochaine actualisation automatique de la liste (ms)
 var credits_overlay: Control
 var credits_panel: PanelContainer
@@ -198,9 +201,9 @@ var opt_deal: OptionButton
 var opt_jokers: CheckBox
 var opt_note: Label
 var lobby_hint: Label
-var invite_web: LineEdit
-var invite_godot: LineEdit
-var invite_rows: VBoxContainer # liens du réseau local (navigateur, jeu Godot), cachés pour une partie en ligne
+var invite_addr: LineEdit
+var invite_printed := false # test automatique : adresse d'invitation affichée une fois dans la sortie
+var invite_rows: VBoxContainer # adresse du réseau local, cachée pour une partie en ligne
 var invite_hint: Label
 var invite_private: CheckBox # partie en ligne : l'hôte la rend privée, ou publique
 var sound: Node
@@ -254,10 +257,10 @@ func _ready() -> void:
 		if _other_instance_running():
 			client_id = _random_id() # un autre jeu est déjà ouvert sur ce PC : il garde l'identifiant de tock.cfg
 			print("Un autre jeu Tock est déjà ouvert sur ce PC : celui-ci prend son propre identifiant de joueur.")
-	# Langue avant de construire l'interface : le dictionnaire vient du client web (res://web ou ../web).
+	# Langue avant de construire l'interface.
 	if lang == "":
 		lang = L.default_lang()
-	L.set_lang(lang, Host.find_web_root())
+	L.set_lang(lang)
 	get_window().size_changed.connect(_fit_scale)
 	_fit_scale()
 	theme = _make_theme()
@@ -277,7 +280,7 @@ func _ready() -> void:
 	_show_screen("home")
 	_render_conn()
 	_render_online()
-	_index_web_card_images()
+	_index_card_images()
 	if fullscreen and not autotest:
 		_set_fullscreen(true)
 	if autotest:
@@ -299,6 +302,10 @@ func _ready() -> void:
 			credits_scroll.scroll_vertical = 100000
 			await _tour_shot("1f-licence")
 			credits_overlay.visible = false
+			var was_open := local_open
+			_set_local_open(true, false)
+			await _tour_shot("1g-accueil-reseau-local")
+			_set_local_open(was_open, false)
 			if Online.available() and (autotest_online_host != "" or autotest_online_join != ""):
 				# Accueil connecté à Epic, avec la liste des parties publiques.
 				if await Online.ensure_ready_async():
@@ -320,10 +327,9 @@ func _ready() -> void:
 		_on_code_changed(autotest_invite)
 		print("[autotest] lien collé : serveur %s, code %s" % [home_server.text, home_code.text])
 		_on_join()
-	elif autotest or local_open:
-		# Serveur de la section « Réseau local et serveur » : on s'y connecte quand elle est dépliée.
+	elif (autotest or local_open) and server_url != "":
+		# Adresse de la section « Réseau local » : on s'y connecte quand elle est dépliée.
 		Net.connect_to(server_url)
-		_load_server_card_images()
 	if not autotest:
 		Online.start() # connexion à Epic dès l'accueil : la liste des parties publiques arrive plus vite
 	_render_conn()
@@ -332,9 +338,8 @@ func _ready() -> void:
 
 
 ## Netteté : l'interface (prévue pour 1280×800) n'est agrandie que par des facteurs entiers, ×1 en 1080p,
-## ×2 en 4K. Elle remplit l'écran en gagnant de la place, dessinée pixel pour pixel, comme la version web à
-## 100 %. Agrandie ×1,35 pour remplir un écran 1080p, chaque lettre et chaque bord tombaient entre deux
-## pixels : texte flou, comme rogné. Une fenêtre plus petite que 1280×800 est réduite, pour tout montrer.
+## ×2 en 4K. Elle remplit l'écran en gagnant de la place, dessinée pixel pour pixel. Agrandie ×1,35 pour
+## remplir un écran 1080p, chaque lettre et chaque bord tombaient entre deux pixels : texte flou, comme rogné. Une fenêtre plus petite que 1280×800 est réduite, pour tout montrer.
 ## Disposition de l'écran de jeu selon le mode de la fenêtre : en plein écran, la ligne d'aide et la main
 ## passent sous le plateau et le panneau, sur toute la largeur (le panneau de droite n'est pas trop long) ;
 ## en fenêtré, elles restent sous le plateau et le panneau de droite garde toute la hauteur.
@@ -470,6 +475,39 @@ func _awaited_seats() -> Array:
 	return [_int(game.get("turn"))] if game.get("phase") == "play" and game.get("turn") != null else []
 
 
+## Règles de la table, en lignes courtes : celles qui changent la façon de jouer.
+func _fill_table_rules() -> void:
+	var o: Dictionary = room.get("options", {})
+	var lines := []
+	var king := str(o.get("eater", "K")) != "7"
+	lines.append(_t("Le Roi mange tout sur son passage") if king else _t("Le 7 mange tout sur son passage"))
+	lines.append(_t("Il mange aussi ton équipe") if bool(o.get("sevenEatsTeam", true)) else _t("Il ne mange que les adversaires"))
+	lines.append(_t("Donnes de 5, 4, 4 cartes") if str(o.get("dealMode", "classic")) != "five" else _t("Donnes de 5 cartes"))
+	lines.append(_t("Bloqué sans pion en jeu : toute la main défaussée") if str(o.get("blockedHand", "all")) == "all" else _t("Bloqué : une carte défaussée"))
+	if bool(o.get("jokers", false)):
+		lines.append(_t("Avec 2 jokers"))
+	if bool(o.get("swapOwn", false)):
+		lines.append(_t("Valet : aussi entre ses propres pions"))
+	var text := "
+".join(PackedStringArray(lines.map(func(l): return "• " + l)))
+	if table_rules_text.text != text:
+		table_rules_text.text = text
+	_place_table_rules()
+
+
+## Le rappel se place à gauche du plateau dessiné (un carré centré), seulement s'il y tient.
+func _place_table_rules() -> void:
+	if table_rules == null:
+		return
+	var free: float = (board.size.x - minf(board.size.x, board.size.y)) / 2.0
+	var w := minf(free - 20.0, 250.0)
+	table_rules.visible = w >= 170.0
+	if table_rules.visible:
+		table_rules.position = Vector2(maxf(4.0, free - w - 12.0), 8.0)
+		table_rules.size = Vector2(w, 0)
+		table_rules.custom_minimum_size = Vector2(w, 0)
+
+
 ## Bandeau du joueur absent (d'abord celui qu'on attend) : ce qui se passe, et le bouton de l'hôte pour débloquer la table.
 func _render_absent() -> void:
 	if absent_banner == null:
@@ -579,6 +617,8 @@ func _load_config() -> void:
 		client_id = str(cfg.get_value("tock", "client_id", ""))
 		player_name = str(cfg.get_value("tock", "name", ""))
 		server_url = str(cfg.get_value("tock", "server", DEFAULT_SERVER))
+		if server_url == OLD_DEFAULT_SERVER:
+			server_url = DEFAULT_SERVER
 		local_open = bool(cfg.get_value("tock", "local_open", false))
 		fullscreen = bool(cfg.get_value("tock", "fullscreen", false))
 		sound_on = bool(cfg.get_value("tock", "sound", true))
@@ -933,7 +973,7 @@ func _build_ui() -> void:
 
 
 ## Accueil, en deux colonnes : à gauche le nom, le jeu en ligne (créer, rejoindre avec un code) et, repliée,
-## la section « Réseau local et serveur » ; à droite la liste des parties publiques.
+## la section « Réseau local » ; à droite la liste des parties publiques.
 func _build_home() -> Control:
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1020,7 +1060,7 @@ func _build_home() -> Control:
 	btn_online_join = _button("Rejoindre", _on_join_online, true)
 	jrow.add_child(btn_online_join)
 
-	# ---- Réseau local et serveur : repliée (jouer sans Internet, ou sur un serveur Node).
+	# ---- Réseau local : repliée (jouer sans Internet avec les joueurs du même Wi-Fi).
 	local_toggle = _button("", func(): _set_local_open(not local_open))
 	local_toggle.flat = true
 	local_toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -1030,10 +1070,10 @@ func _build_home() -> Control:
 	local_box.add_theme_constant_override("separation", 8)
 	left.add_child(local_box)
 	btn_host = _button("Héberger sur le réseau local", _on_host)
-	btn_host.tooltip_text = "Pour jouer sans Internet avec les joueurs du même Wi-Fi, dans le jeu ou dans un navigateur.\nLe pare-feu de Windows peut demander d'autoriser le jeu."
+	btn_host.tooltip_text = "Pour jouer sans Internet avec les joueurs du même Wi-Fi.\nLe pare-feu de Windows peut demander d'autoriser le jeu."
 	local_box.add_child(btn_host)
 	home_server = LineEdit.new()
-	home_server.placeholder_text = "Adresse reçue (lien web ou ws://…/ws)"
+	home_server.placeholder_text = "Adresse reçue (ex. 192.168.1.12:3000)"
 	home_server.tooltip_text = "Colle ici le lien ou l'adresse que l'hôte t'a donné."
 	home_server.text = server_url
 	home_server.text_submitted.connect(func(_t): _on_server_changed())
@@ -1098,21 +1138,20 @@ func _build_home() -> Control:
 	return center
 
 
-## Déplie ou replie la section « Réseau local et serveur » ; dépliée, on se connecte au serveur choisi.
+## Déplie ou replie la section « Réseau local » ; dépliée, on se connecte au serveur choisi.
 func _set_local_open(on: bool, by_user := true) -> void:
 	local_open = on
 	local_box.visible = on
 	if on:
-		local_toggle.text = "▾ Réseau local (même Wi-Fi) et serveur"
+		local_toggle.text = "▾ Réseau local (même Wi-Fi)"
 	else:
-		local_toggle.text = "▸ Réseau local (même Wi-Fi) et serveur"
+		local_toggle.text = "▸ Réseau local (même Wi-Fi)"
 	if not by_user:
 		return
 	_save_config()
-	if on and pending.is_empty() and not _is_local_host() and not Net.url.begins_with(Net.EOS_SCHEME) and not Net.is_open():
+	if on and server_url != "" and pending.is_empty() and not _is_local_host() and not Net.url.begins_with(Net.EOS_SCHEME) and not Net.is_open():
 		connected = false
 		Net.connect_to(server_url)
-		_load_server_card_images()
 	_render_conn()
 
 
@@ -1146,8 +1185,8 @@ func _build_lobby() -> Control:
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		head.add_child(b)
 
-	# Invitation : partie en ligne, le code (et publique ou privée) ; réseau local, le lien web (navigateur) et
-	# l'adresse pour le jeu Godot.
+	# Invitation : partie en ligne, le code (et publique ou privée) ; réseau local, l'adresse à coller dans le jeu
+	# (elle contient aussi le code).
 	var ip := PanelContainer.new()
 	v.add_child(ip)
 	var iv := VBoxContainer.new()
@@ -1157,8 +1196,7 @@ func _build_lobby() -> Control:
 	invite_rows = VBoxContainer.new()
 	invite_rows.add_theme_constant_override("separation", 5)
 	iv.add_child(invite_rows)
-	invite_web = _invite_row(invite_rows, "Navigateur", "Copier le lien", "Lien")
-	invite_godot = _invite_row(invite_rows, "Jeu Godot", "Copier l'adresse", "Adresse")
+	invite_addr = _invite_row(invite_rows, "Adresse", "Copier l'adresse", "Adresse")
 	var hint_row := HBoxContainer.new()
 	hint_row.add_theme_constant_override("separation", 10)
 	iv.add_child(hint_row)
@@ -1362,6 +1400,26 @@ func _build_game() -> Control:
 	board.hover_changed.connect(_on_board_hover)
 	board.sfx.connect(func(sound_name: String): sound.play(sound_name))
 	game_left.add_child(board)
+	# Rappel des règles de la table, dans l'espace libre à gauche du plateau (caché s'il n'y a pas la place).
+	table_rules = PanelContainer.new()
+	table_rules.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var trv := VBoxContainer.new()
+	trv.add_theme_constant_override("separation", 6)
+	table_rules.add_child(trv)
+	trv.add_child(_label("RÈGLES DE LA TABLE", 12, D.MUTED))
+	table_rules_text = RichTextLabel.new()
+	table_rules_text.bbcode_enabled = true
+	table_rules_text.fit_content = true
+	table_rules_text.scroll_active = false
+	table_rules_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	table_rules_text.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	table_rules_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for k in ["normal_font_size", "bold_font_size"]:
+		table_rules_text.add_theme_font_size_override(k, 13)
+	table_rules_text.add_theme_constant_override("line_separation", 4)
+	trv.add_child(table_rules_text)
+	board.add_child(table_rules)
+	board.resized.connect(_place_table_rules)
 	var side_box := VBoxContainer.new()
 	side_box.custom_minimum_size = Vector2(300, 0)
 	game_side = side_box
@@ -1486,7 +1544,7 @@ func _build_win_overlay() -> void:
 	add_child(win_overlay)
 
 
-## Fenêtre des règles : sections titrées et tableau des cartes avec leur aperçu (comme le client web). Son contenu
+## Fenêtre des règles : sections titrées et tableau des cartes avec leur aperçu. Son contenu
 ## est refait à chaque ouverture : il suit la langue et les images de cartes chargées.
 func _build_rules_overlay() -> void:
 	rules_overlay = _overlay_base()
@@ -1671,7 +1729,7 @@ func _apply_lang(l: String) -> void:
 		return
 	lang = l
 	_save_config()
-	L.set_lang(l, Host.find_web_root())
+	L.set_lang(l)
 	_update_title()
 	if rules_overlay.visible:
 		_fill_rules()
@@ -1679,9 +1737,7 @@ func _apply_lang(l: String) -> void:
 		_fill_credits()
 	# Images de la langue : on les recharge (les cartes dessinées par le jeu suivent toutes seules).
 	card_textures.clear()
-	cards_base = ""
-	_index_web_card_images()
-	_load_server_card_images()
+	_index_card_images()
 	_render_conn()
 	_render_online()
 	_render()
@@ -2247,7 +2303,7 @@ func _texture_for(card: String) -> Texture2D:
 	return t if t != null else _tex(r)
 
 
-## Texture d'une clé de carte : déjà chargée, ou décodée depuis le client web intégré (puis gardée).
+## Texture d'une clé de carte : déjà chargée, ou décodée depuis les images intégrées au jeu (puis gardée).
 func _tex(key: String) -> Texture2D:
 	if card_textures.has(key):
 		return card_textures[key]
@@ -2298,11 +2354,10 @@ func _send_to(url: String, msg: Dictionary) -> void:
 	pending_since = Time.get_ticks_msec()
 	connected = false
 	Net.connect_to(url)
-	_load_server_card_images()
 	_render_conn()
 
 
-## Réseau local : ce jeu héberge, et les joueurs du même Wi-Fi le rejoignent (jeu Godot ou navigateur).
+## Réseau local : ce jeu héberge, et les joueurs du même Wi-Fi le rejoignent avec leur jeu.
 func _on_host() -> void:
 	var n := player_name if autotest else _player_name_or_warn(_t("Entre ton nom pour créer une partie."))
 	if n == "":
@@ -2315,8 +2370,6 @@ func _on_host() -> void:
 	if err != OK:
 		_toast(_t("Impossible d'héberger : aucun port libre entre {0} et {1}.", [Host.preferred_port, Host.preferred_port + Host.PORT_TRIES - 1]), true)
 		return
-	if not was_running and Host.web_root == "":
-		_toast(_t("Client web introuvable : seuls les joueurs Godot pourront te rejoindre."), true)
 	_send_to(Host.local_ws_url(), {"t": "create", "name": n})
 
 
@@ -2352,9 +2405,8 @@ func _on_stop_hosting() -> void:
 	Host.stop()
 	if was_local:
 		connected = false
-		if local_open:
+		if local_open and server_url != "":
 			Net.connect_to(server_url)
-			_load_server_card_images()
 		else:
 			Net.disconnect_from_server()
 	_render()
@@ -2464,7 +2516,7 @@ func _refresh_games() -> void:
 
 
 ## Case du code en ligne : majuscules et chiffres seulement. Un lien d'invitation collé ici (réseau local)
-## part dans la section « Réseau local et serveur ».
+## part dans la section « Réseau local ».
 func _on_online_code_changed(t: String) -> void:
 	if t.contains("://") or t.contains(".") or t.contains("?"):
 		online_code.text = ""
@@ -2492,6 +2544,8 @@ func _on_create() -> void:
 	if n == "":
 		return
 	_on_server_changed()
+	if not _has_local_address():
+		return
 	_send_to(server_url, {"t": "create", "name": n})
 
 
@@ -2500,6 +2554,8 @@ func _on_join() -> void:
 	if n == "":
 		return
 	_on_server_changed()
+	if not _has_local_address():
+		return
 	var code := home_code.text.strip_edges().to_upper()
 	if code.length() < 4:
 		_toast(_t("Entre le code de la partie (5 caractères), ou colle le lien reçu."), true)
@@ -2528,6 +2584,15 @@ func _on_code_changed(t: String) -> void:
 		home_code.caret_column = mini(caret, up.length())
 
 
+## Rejoindre ou créer sur le réseau local : il faut d'abord l'adresse donnée par l'hôte.
+func _has_local_address() -> bool:
+	if server_url != "":
+		return true
+	_toast(_t("Colle d'abord l'adresse donnée par l'hôte."), true)
+	home_server.grab_focus()
+	return false
+
+
 func _on_server_changed() -> void:
 	var raw := home_server.text.strip_edges()
 	if raw == "":
@@ -2547,8 +2612,7 @@ func _on_server_changed() -> void:
 	if pending.is_empty() and not _is_local_host():
 		connected = false
 		Net.connect_to(server_url)
-		_load_server_card_images()
-		_render_conn()
+	_render_conn()
 
 
 func _copy_code() -> void:
@@ -2673,8 +2737,13 @@ func _on_board_hover(pawn_ref: String, target_key: String) -> void:
 	_render_marks()
 
 
-func _act(a: Dictionary) -> void:
+func _act(a: Dictionary, confirmed := false) -> void:
 	if game.is_empty() or sent_act_version == int(game.get("version", -1)):
+		return
+	# Manger un pion de sa propre couleur est permis (stratégie), mais rarement voulu : on demande d'abord.
+	if not confirmed and not autotest and _eats_own(a):
+		var go := func(): _act(a, true)
+		_confirm(_t("Manger un pion de la même couleur ?"), _t("Ce pion retournera dans son enclos."), "Jouer ce coup", go)
 		return
 	var msg := {"t": "act", "key": a["key"], "v": int(game.get("version", -1))}
 	autotest_acts += 1
@@ -2722,7 +2791,7 @@ func _render() -> void:
 	_render_chat()
 
 
-## Accueil : état du serveur de la section « Réseau local et serveur », et rappel quand ce jeu héberge.
+## Accueil : état du serveur de la section « Réseau local », et rappel quand ce jeu héberge.
 func _render_conn() -> void:
 	if conn_label == null:
 		return
@@ -2750,6 +2819,7 @@ func _render_conn() -> void:
 	else:
 		btn_host.text = "Héberger sur le réseau local"
 	home_host_row.visible = Host.is_running()
+	btn_create.visible = server_url != "" and not _is_local_host()
 	if Host.is_running():
 		var parts := []
 		if Online.is_hosting():
@@ -2938,7 +3008,7 @@ func _render_seats(seats: Array, host: bool) -> void:
 		if kind == "empty":
 			v.add_child(_label("Place libre", 17, D.MUTED))
 			if _seat() != s:
-				btns.add_child(_button("S'asseoir ici", func(): Net.send_msg({"t": "sit", "seat": s})))
+				btns.add_child(_button("Rejoindre", func(): Net.send_msg({"t": "sit", "seat": s})))
 			if host:
 				btns.add_child(_button("+ Bot", func(): Net.send_msg({"t": "add_bot", "seat": s})))
 		else:
@@ -2956,12 +3026,15 @@ func _render_seats(seats: Array, host: bool) -> void:
 				txt += "  (" + ", ".join(PackedStringArray(tags)) + ")"
 			v.add_child(_label(txt, 19))
 			if host and kind == "bot":
-				# Un clic passe au niveau suivant : facile → moyen → fort.
+				# Un clic passe au niveau suivant : facile → moyen → fort → expert.
 				var lvl := str(st.get("level", "moyen"))
 				var nxt: String = BOT_LEVELS[(BOT_LEVELS.find(lvl) + 1) % BOT_LEVELS.size()]
 				var lb := _button(_t("Niveau : {0}", [_t(lvl)]), func(): Net.send_msg({"t": "bot_level", "seat": s, "level": nxt}))
-				lb.tooltip_text = "Facile : se trompe souvent. Moyen : se trompe parfois. Fort : joue toujours le meilleur coup qu'il voit.\nUn bot ne voit que ses propres cartes et le plateau, jamais les tiennes."
+				lb.tooltip_text = "Facile : se trompe souvent. Moyen : se trompe parfois. Fort : se trompe rarement et bloque souvent. Expert : joue toujours le meilleur coup qu'il voit et bloque dès que ça vaut le coup.\nBloquer : laisser un pion protégé sur sa case départ pour barrer la route aux adversaires.\nUn bot ne voit que ses propres cartes et le plateau, jamais les tiennes."
 				btns.add_child(lb)
+			# Changer de place (d'équipe, par exemple) : on échange sa place avec celle-ci.
+			if not you and _seat() >= 0:
+				btns.add_child(_button("Échanger", func(): Net.send_msg({"t": "swap_seats", "a": _seat(), "b": s})))
 			if host and not you:
 				btns.add_child(_button("Retirer", func(): Net.send_msg({"t": "clear_seat", "seat": s})))
 		v.add_child(btns)
@@ -3031,10 +3104,10 @@ func _invite_base() -> String:
 	return _http_base()
 
 
-## Salon, « Inviter des amis ». Partie en ligne : le code, et pour l'hôte la case « publique ». Réseau local ou
-## serveur : le lien pour un navigateur et l'adresse pour le jeu Godot.
+## Salon, « Inviter des amis ». Partie en ligne : le code, et pour l'hôte la case « publique ». Réseau local :
+## l'adresse à coller dans le jeu (192.168.1.12:3000/?room=CODE : elle remplit aussi le code).
 func _render_invite() -> void:
-	if invite_web == null or room.is_empty():
+	if invite_addr == null or room.is_empty():
 		return
 	var code := str(room.get("code", ""))
 	var hosting := _is_local_host()
@@ -3064,14 +3137,15 @@ func _render_invite() -> void:
 			lobby_kind.text = "Partie privée — code à donner à tes amis"
 		var base := _invite_base()
 		# Textes réécrits seulement s'ils changent : sinon l'arrivée d'un joueur effacerait la sélection en cours.
-		_set_text(invite_web, "%s/?room=%s" % [base, code])
-		_set_text(invite_godot, base.replace("https://", "wss://").replace("http://", "ws://") + "/ws")
+		_set_text(invite_addr, "%s/?room=%s" % [base.trim_prefix("http://"), code])
+		if autotest and not invite_printed:
+			invite_printed = true
+			print("[autotest] adresse d'invitation du salon : ", invite_addr.text)
 		var local := Net.url.contains("://127.0.0.1:") or Net.url.contains("://localhost:")
-		if local and not (server_info.get("lanUrls", []) as Array).is_empty():
-			t = _t("Ce lien marche pour les joueurs sur le même Wi-Fi.")
-		elif local and hosting:
+		if local and hosting and (server_info.get("lanUrls", []) as Array).is_empty():
 			t = _t("Aucun réseau local détecté. Pour jouer avec des amis à distance, crée plutôt une partie en ligne depuis l'accueil.")
-		t += " " + _t("Avec Godot : colle le lien dans « Réseau local et serveur », sur l'accueil du jeu (code {0}).", [code])
+		else:
+			t = _t("Tes amis du même Wi-Fi collent cette adresse dans « Réseau local (même Wi-Fi) », sur l'accueil du jeu : le code se remplit tout seul.")
 	_set_text(invite_hint, t.strip_edges())
 
 
@@ -3079,6 +3153,7 @@ func _render_game() -> void:
 	if game.is_empty() or room.is_empty():
 		return
 	game_code.text = str(room.get("code", ""))
+	_fill_table_rules()
 	game_deal.text = _t("Donne n°{0} · {1} cartes", [_int(game.get("dealNo")), _int(game.get("cardsThisDeal"))])
 	var seats: Array = room.get("seats", [])
 	var names := []
@@ -3310,9 +3385,11 @@ func _render_prompt() -> void:
 		var w := _int(game.get("winner"))
 		html = _t("Victoire de l'équipe {0} & {1} !", [_who(w), _who(w + 2)])
 		# Fenêtre de fin fermée pour regarder le plateau (« Voir le plateau ») : on peut quand même relancer d'ici.
+		# Tant qu'elle est ouverte, ses propres boutons suffisent.
 		if room.get("youAreHost", false):
-			btns.append([_t("Rejouer"), func(): Net.send_msg({"t": "start"}), true])
-			btns.append([_t("Retour au salon"), func(): Net.send_msg({"t": "to_lobby"}), false])
+			if win_closed_for == "%d:%d" % [game_serial, int(game.get("version", 0))]:
+				btns.append([_t("Rejouer"), func(): Net.send_msg({"t": "start"}), true])
+				btns.append([_t("Retour au salon"), func(): Net.send_msg({"t": "to_lobby"}), false])
 		else:
 			html += " " + _t("L'hôte peut relancer une partie.")
 	elif seat < 0:
@@ -3490,6 +3567,15 @@ func _render_win() -> void:
 func _close_win() -> void:
 	win_closed_for = "%d:%d" % [game_serial, int(game.get("version", 0))]
 	_render_win()
+	_render_prompt() # « Rejouer » et « Retour au salon » passent dans la ligne d'aide
+
+
+func _eats_own(a: Dictionary) -> bool:
+	var p = a.get("pawn")
+	for c in a.get("captures", []):
+		if p is Array and int(c[0]) == int(p[0]):
+			return true
+	return false
 
 
 # ============================================================================ images de cartes
@@ -3501,24 +3587,20 @@ func _card_key(file_name: String) -> String:
 	return key
 
 
-## Images du client web intégré au jeu (web/assets/cards/, remplacées carte par carte par celles de la langue :
-## assets/cards/en/). Le jeu les a toujours, même sans serveur à qui les demander : une partie en ligne n'a pas
-## de serveur web. On ne fait ici que la liste des fichiers ; chaque image est décodée à sa première utilisation.
-func _index_web_card_images() -> void:
+## Images des cartes intégrées au jeu (assets/cards/, remplacées carte par carte par celles de la langue :
+## assets/cards/en/). On ne fait ici que la liste des fichiers ; chaque image est décodée à sa première utilisation.
+func _index_card_images() -> void:
 	card_files.clear()
-	var root := Host.find_web_root()
-	if root == "":
-		return
-	var subs := ["assets/cards"]
+	var subs := ["res://assets/cards"]
 	if L.lang != "fr":
-		subs.append("assets/cards/" + L.lang)
+		subs.append("res://assets/cards/" + L.lang)
 	for sub in subs:
-		var dir := DirAccess.open(root.path_join(sub))
+		var dir := DirAccess.open(sub)
 		if dir == null:
 			continue
 		for f in dir.get_files():
 			if IMAGE_EXT.has(f.get_extension().to_lower()):
-				card_files[_card_key(f)] = root.path_join(sub).path_join(f)
+				card_files[_card_key(f)] = sub.path_join(f)
 
 
 func _http_base() -> String:
@@ -3526,66 +3608,6 @@ func _http_base() -> String:
 	if s.ends_with("/ws"):
 		s = s.substr(0, s.length() - 3)
 	return s
-
-
-## Images déposées sur le serveur (web/assets/cards/) : partagées par les clients web et Godot.
-func _load_server_card_images() -> void:
-	var base := _http_base()
-	if not base.begins_with("http") or base == cards_base:
-		return
-	cards_base = base
-	var req := HTTPRequest.new()
-	add_child(req)
-	req.request_completed.connect(_on_card_list.bind(req, base))
-	req.request(base + "/api/cards")
-
-
-func _on_card_list(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray, req: HTTPRequest, base: String) -> void:
-	req.queue_free()
-	if autotest:
-		print("[autotest] liste des cartes du serveur : résultat %d, HTTP %d, %s" % [result, code, body.get_string_from_utf8()])
-	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-		return
-	var data = JSON.parse_string(body.get_string_from_utf8())
-	if not (data is Dictionary):
-		return
-	# Images de web/assets/cards/, remplacées carte par carte par celles de la langue choisie (assets/cards/en/).
-	var wanted := {} # clé de carte → [nom du fichier, adresse]
-	for f in data.get("files", []):
-		wanted[_card_key(str(f))] = [str(f), base + str(data.get("base", "/assets/cards/")) + str(f).uri_encode()]
-	var langs = data.get("langs", {})
-	if L.lang != "fr" and langs is Dictionary and langs.get(L.lang) is Dictionary:
-		var ld: Dictionary = langs[L.lang]
-		for f in ld.get("files", []):
-			wanted[_card_key(str(f))] = [str(f), base + str(ld.get("base", "")) + str(f).uri_encode()]
-	for key in wanted:
-		if card_textures.has(key) or card_files.has(key):
-			continue # déjà là, ou dans le client web intégré
-		var fname: String = wanted[key][0]
-		var url: String = wanted[key][1]
-		var dl := HTTPRequest.new()
-		add_child(dl)
-		dl.request_completed.connect(_on_card_image.bind(dl, fname, key))
-		var err := dl.request(url)
-		if autotest:
-			print("[autotest] téléchargement %s : code %d" % [url, err])
-
-
-func _on_card_image(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray, req: HTTPRequest, fname: String, key: String) -> void:
-	req.queue_free()
-	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-		if autotest:
-			print("[autotest] image %s : échec (résultat %d, HTTP %d)" % [fname, result, code])
-		return
-	var tex := _image_texture(body, fname.get_extension())
-	if tex == null:
-		push_warning("Image de carte illisible : %s" % fname)
-		return
-	card_textures[key] = tex
-	if autotest:
-		print("[autotest] image de carte chargée depuis le serveur : %s -> %s" % [fname, key])
-	if screen == "game":
-		_render_game()
 
 
 # ============================================================================ test automatique
@@ -3824,7 +3846,7 @@ func _tour_lobby() -> void:
 			free.append(s)
 	for k in mini(2, free.size()):
 		Net.send_msg({"t": "add_bot", "seat": free[k]})
-		Net.send_msg({"t": "bot_level", "seat": free[k], "level": "facile" if k == 0 else "fort"})
+		Net.send_msg({"t": "bot_level", "seat": free[k], "level": "facile" if k == 0 else "expert"})
 	Net.send_msg({"t": "options", "options": {"jokers": true}})
 	await get_tree().create_timer(0.5).timeout
 	await _tour_shot("2-salon")

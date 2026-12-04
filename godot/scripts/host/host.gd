@@ -2,7 +2,7 @@
 ## intégré (transport.gd), parties et bots en GDScript (rooms.gd, room.gd, engine.gd, bot.gd).
 ##   - partie en ligne : le serveur n'écoute que cet ordinateur (127.0.0.1, pour l'interface du jeu) ; les autres
 ##     joueurs arrivent par Epic Online Services, en P2P (online/online.gd) ;
-##   - réseau local : il écoute aussi le Wi-Fi, et sert le client web aux amis qui jouent dans un navigateur.
+##   - réseau local : il écoute aussi le Wi-Fi, et les jeux des amis du même Wi-Fi le rejoignent.
 ##
 ## Arguments utiles (après « -- ») :
 ##   --host-only            héberger sans interface (avec --headless : petit serveur pour le réseau local)
@@ -20,7 +20,6 @@ const PORT_TRIES := 20
 var mgr = null
 var transport = null
 var port := 0
-var web_root := ""
 ## Le serveur écoute aussi le réseau local (sinon : cet ordinateur seulement).
 var lan := false
 
@@ -51,9 +50,8 @@ func _ready() -> void:
 			get_tree().quit(1)
 			return
 		print("Tock hébergé par Godot : http://localhost:%d  (WebSocket : ws://localhost:%d/ws)" % [port, port])
-		print("Client web : ", web_root if web_root != "" else "introuvable (seuls les clients Godot pourront jouer)")
 		for u in mgr.lan_urls:
-			print("Même Wi-Fi : %s   (Godot : %s/ws)" % [u, u.replace("http", "ws")])
+			print("Même Wi-Fi : %s" % u.trim_prefix("http://"))
 
 
 func is_running() -> bool:
@@ -73,8 +71,6 @@ func start(first_port := DEFAULT_PORT, on_lan := true) -> Error:
 	for k in _settings:
 		mgr.set(k, _settings[k])
 	transport = Transport.new(mgr)
-	web_root = find_web_root()
-	transport.web_root = web_root
 	var bind := "*" if on_lan else "127.0.0.1"
 	var err: Error = ERR_CANT_CREATE
 	for k in PORT_TRIES:
@@ -129,26 +125,7 @@ func _exit_tree() -> void:
 	stop()
 
 
-# ------------------------------------------------------------------ fichiers du client web
-func find_web_root() -> String:
-	var cands := []
-	var env := OS.get_environment("TOCK_WEB_ROOT")
-	if env != "":
-		cands.append(env)
-	# Jeu exporté : le client web est intégré à l'exe (addons/tock_export), l'exe seul suffit. Il passe avant
-	# un dossier « web » posé à côté, qui pourrait venir d'une version plus ancienne du jeu.
-	cands.append("res://web")
-	# Projet lancé depuis l'éditeur : le dossier web/ du dépôt, à côté du projet Godot.
-	var res_dir := ProjectSettings.globalize_path("res://")
-	if res_dir != "":
-		cands.append(res_dir.path_join("../web").simplify_path())
-	cands.append(OS.get_executable_path().get_base_dir().path_join("web"))
-	for d in cands:
-		if FileAccess.file_exists(d.path_join("index.html")) and FileAccess.file_exists(d.path_join("js/app.js")):
-			return d
-	return ""
-
-
+# ------------------------------------------------------------------ réseau local
 ## Adresses du réseau local (Wi-Fi / Ethernet), pour jouer sans Internet.
 func lan_urls() -> Array:
 	var best := []

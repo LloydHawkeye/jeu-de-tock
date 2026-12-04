@@ -1,22 +1,25 @@
-## IA des bots quand le jeu Godot héberge la partie (port GDScript de server/src/bot.js).
+## IA des bots de la partie hébergée par le jeu (tests : tests/rules_check.gd).
 ## Comme un joueur, un bot ne voit que ses propres cartes et le plateau (ni les autres mains, ni le paquet).
 extends RefCounted
 
 const E = preload("res://scripts/host/engine.gd")
 
-## Niveaux des bots. « fort » joue toujours le meilleur coup qu'il voit. « moyen » et « facile » se trompent :
-## leurs estimations sont plus floues (bruit ajouté aux scores) et ils jouent parfois un coup au hasard
-## (étourderie) ; le bot facile donne aussi une carte au hasard à son partenaire.
+## Niveaux des bots. « expert » joue toujours le meilleur coup qu'il voit. Les autres se
+## trompent : bruit ajouté aux scores, et parfois un coup au hasard (étourderie) ; le bot facile donne aussi une
+## carte au hasard à son partenaire. `block` : importance du blocage avec un pion protégé sur sa case départ.
 const BOT_LEVELS := {
-	"facile": {"noise": 30.0, "blunder": 0.3, "exchange_noise": 0.0, "random_exchange": true},
-	"moyen": {"noise": 10.0, "blunder": 0.1, "exchange_noise": 8.0, "random_exchange": false},
-	"fort": {"noise": 0.6, "blunder": 0.0, "exchange_noise": 0.0, "random_exchange": false},
+	"facile": {"noise": 30.0, "blunder": 0.3, "block": 0.0, "exchange_noise": 0.0, "random_exchange": true},
+	"moyen": {"noise": 10.0, "blunder": 0.1, "block": 4.0, "exchange_noise": 8.0, "random_exchange": false},
+	"fort": {"noise": 4.0, "blunder": 0.04, "block": 12.0, "exchange_noise": 3.0, "random_exchange": false},
+	"expert": {"noise": 0.6, "blunder": 0.0, "block": 20.0, "exchange_noise": 0.0, "random_exchange": false},
 }
 const DEFAULT_BOT_LEVEL := "moyen"
+## Pas d'une carte qui peuvent faire rentrer un pion au compte exact (As, 2, 3, 5 à 10, Dame, Roi, joker).
+const ENTER_STEPS := [1, 2, 3, 5, 6, 7, 8, 9, 10, 12, 13, 18]
 
 
 static func level_of(level: String) -> Dictionary:
-	return BOT_LEVELS.get(level, BOT_LEVELS["fort"])
+	return BOT_LEVELS.get(level, BOT_LEVELS["expert"])
 
 
 ## Tirage au hasard entre 0 et 1 : `rnd` (générateur imposé, pour les tests) ou randf().
@@ -34,6 +37,44 @@ static func pawn_value(b: Dictionary, s: int, i: int) -> float:
 	var v := 20.0 + (E.PIEU_REL - to_pieu)
 	if b["fresh"][s][i]:
 		v += 4.0
+	# Rentrer demande le compte exact : une position d'où beaucoup de cartes font rentrer vaut un peu plus.
+	var k := 0
+	while k < E.HOME_SIZE and not E.home_occupied(b, s, k):
+		if ENTER_STEPS.has(to_pieu + 1 + k):
+			v += 2.5
+		k += 1
+	return v
+
+
+## Blocage : valeur des pions protégés de l'équipe `team` sur leur case départ.
+static func shield_value(b: Dictionary, team: int) -> float:
+	var v := 0.0
+	for s in E.SEATS:
+		if E.team_of(s) != team:
+			continue
+		for i in E.PAWNS:
+			if not b["fresh"][s][i] or int(b["pawns"][s][i]) != E.start_of(s):
+				continue
+			for os in E.SEATS:
+				for oi in E.PAWNS:
+					var q: int = b["pawns"][os][oi]
+					if not E.is_track(q) or (os == s and oi == i):
+						continue
+					var d := posmod(E.start_of(s) - q, E.TRACK)
+					if d < 1 or d > 18:
+						continue
+					var w := (19 - d) / 18.0
+					if E.team_of(os) == team:
+						v -= w # il bloque aussi son équipe
+						continue
+					# Un blocage vaut surtout contre un pion adverse avancé, et plus encore s'il n'a pas d'autre pion pour jouer.
+					var others := 0
+					for j in E.PAWNS:
+						var pj: int = b["pawns"][os][j]
+						if j != oi and E.is_track(pj) and not (b["fresh"][os][j] and pj == E.start_of(os)):
+							others += 1
+					var progress := float(E.PIEU_REL - posmod(E.PIEU_REL - E.rel(os, q), E.TRACK)) / float(E.PIEU_REL)
+					v += w * progress * (0.5 if others > 0 else 2.0)
 	return v
 
 
@@ -59,7 +100,7 @@ static func threat_count(b: Dictionary, s: int, i: int, team: int) -> float:
 	return minf(threats, 3.0)
 
 
-static func evaluate(b: Dictionary, seat: int) -> float:
+static func evaluate(b: Dictionary, seat: int, block := 0.0) -> float:
 	var team := E.team_of(seat)
 	var score := 0.0
 	for s in E.SEATS:
@@ -70,6 +111,8 @@ static func evaluate(b: Dictionary, seat: int) -> float:
 			score += (v - risk) if mine else -(v - risk * 0.5)
 	if E.team_done(b, seat):
 		score += 10000.0
+	if block != 0.0:
+		score += block * (shield_value(b, team) - shield_value(b, 1 - team))
 	return score
 
 
@@ -116,27 +159,27 @@ static func is_stuck(b: Dictionary, seat: int) -> bool:
 
 ## Ce que `card` rapporterait à l'équipe de `seat` si `seat` la jouait maintenant (meilleur coup),
 ## ou null si elle ne permet aucun coup (carte morte pour lui).
-static func card_gain(board: Dictionary, options: Dictionary, seat: int, card: String):
+static func card_gain(board: Dictionary, options: Dictionary, seat: int, card: String, block := 0.0):
 	var acts := E.card_actions({"board": board, "options": options}, seat, card)
 	if acts.is_empty():
 		return null
-	var before := evaluate(board, seat)
+	var before := evaluate(board, seat, block)
 	var best := -INF
 	for a in acts:
 		if a["type"] == "seven":
 			# Le meilleur plan du 7 couvre toutes ses répartitions.
-			best = maxf(best, float(best_seven_plan(board, seat, card, 7, [], options)["score"]))
+			best = maxf(best, float(best_seven_plan(board, seat, card, 7, [], options, block)["score"]))
 			break
 		var nb := E.clone_board(board)
 		E.apply_action_to_board(nb, a)
-		best = maxf(best, evaluate(nb, seat))
+		best = maxf(best, evaluate(nb, seat, block))
 	return best - before
 
 
 ## Carte donnée au partenaire pendant l'échange : celle qui l'aide le plus en nous coûtant le moins.
 ## Un partenaire coincé (aucun pion sur la piste) ne peut jouer qu'avec un As, un Roi ou un joker : il en
 ## reçoit un dès qu'on en a, même le seul (plutôt l'As, puis le Roi : le joker, qui fait rejouer, se garde).
-static func bot_exchange(state: Dictionary, seat: int, level := "fort", rnd: Callable = Callable()) -> String:
+static func bot_exchange(state: Dictionary, seat: int, level := "expert", rnd: Callable = Callable()) -> String:
 	var cfg := level_of(level)
 	var b: Dictionary = state["board"]
 	var opts: Dictionary = state["options"]
@@ -173,8 +216,8 @@ static func bot_exchange(state: Dictionary, seat: int, level := "fort", rnd: Cal
 	var best_score := -INF
 	for c in hand:
 		var rank := E.card_rank(c)
-		var for_partner = null if partner_stuck and rank != "4" else card_gain(partner_board, opts, partner, c)
-		var for_me = card_gain(b, opts, seat, c)
+		var for_partner = null if partner_stuck and rank != "4" else card_gain(partner_board, opts, partner, c, float(cfg["block"]))
+		var for_me = card_gain(b, opts, seat, c, float(cfg["block"]))
 		# Le 7 vaut plus que son meilleur coup immédiat (il se répartit), le joker aussi (il fait rejouer) :
 		# on ne les donne que s'ils servent vraiment.
 		var keep := 0.0
@@ -196,15 +239,15 @@ static func bot_exchange(state: Dictionary, seat: int, level := "fort", rnd: Cal
 
 
 ## Meilleure façon de répartir un 7 : {"score", "keys"}.
-static func best_seven_plan(board: Dictionary, seat: int, card: String, remaining: int, used: Array, opts: Dictionary) -> Dictionary:
+static func best_seven_plan(board: Dictionary, seat: int, card: String, remaining: int, used: Array, opts: Dictionary, block := 0.0) -> Dictionary:
 	var best := {"score": -INF, "keys": []}
-	_seven_rec(board, seat, card, remaining, used, [], best, E.seven_mode(opts))
+	_seven_rec(board, seat, card, remaining, used, [], best, E.seven_mode(opts), block)
 	return best
 
 
-static func _seven_rec(b: Dictionary, seat: int, card: String, rem: int, used: Array, keys: Array, best: Dictionary, mode: String) -> void:
-	if rem == 0 or E.team_done(b, seat):
-		var sc := evaluate(b, seat)
+static func _seven_rec(b: Dictionary, seat: int, card: String, rem: int, used: Array, keys: Array, best: Dictionary, mode: String, block: float) -> void:
+	if rem == 0:
+		var sc := evaluate(b, seat, block)
 		if sc > float(best["score"]):
 			best["score"] = sc
 			best["keys"] = keys.duplicate()
@@ -221,12 +264,12 @@ static func _seven_rec(b: Dictionary, seat: int, card: String, rem: int, used: A
 				keys.append("seven|%s|%d.%d|%d%s" % [card, cs, i, k, "|piste" if fo["piste"] else ""])
 				var u2 := used.duplicate()
 				u2.append([cs, i])
-				_seven_rec(nb, seat, card, rem - k, u2, keys, best, mode)
+				_seven_rec(nb, seat, card, rem - k, u2, keys, best, mode, block)
 				keys.pop_back()
 
 
 ## Plan du bot pour son tour : clés d'actions à jouer dans l'ordre (plusieurs pour un 7 réparti).
-static func bot_plan(state: Dictionary, seat: int, level := "fort", rnd: Callable = Callable()) -> Array:
+static func bot_plan(state: Dictionary, seat: int, level := "expert", rnd: Callable = Callable()) -> Array:
 	var cfg := level_of(level)
 	var actions := E.legal_actions(state, seat)
 	if actions.is_empty():
@@ -240,7 +283,7 @@ static func bot_plan(state: Dictionary, seat: int, level := "fort", rnd: Callabl
 		return [playable[int(floor(_rand(rnd) * playable.size()))]["key"]]
 	if state["seven"] != null:
 		var sv: Dictionary = state["seven"]
-		var plan := best_seven_plan(b, seat, sv["card"], sv["remaining"], sv["used"], state["options"])
+		var plan := best_seven_plan(b, seat, sv["card"], sv["remaining"], sv["used"], state["options"], float(cfg["block"]))
 		return plan["keys"] if not plan["keys"].is_empty() else [actions[0]["key"]]
 	if actions[0]["type"] == "discard":
 		var best_a: Dictionary = actions[0]
@@ -261,19 +304,19 @@ static func bot_plan(state: Dictionary, seat: int, level := "fort", rnd: Callabl
 			if seven_done.has(a["card"]):
 				continue
 			seven_done[a["card"]] = true
-			var plan2 := best_seven_plan(b, seat, a["card"], 7, [], state["options"])
+			var plan2 := best_seven_plan(b, seat, a["card"], 7, [], state["options"], float(cfg["block"]))
 			if plan2["keys"].is_empty():
 				continue
 			score = float(plan2["score"]) - card_cost(b, seat, "7")
 			keys = plan2["keys"]
 		elif a["type"] == "pass":
 			# Après un joker : garder ses cartes pour plus tard, si aucun coup ne vaut ce qu'il coûte.
-			score = evaluate(b, seat)
+			score = evaluate(b, seat, float(cfg["block"]))
 			keys = [a["key"]]
 		else:
 			var nb := E.clone_board(b)
 			E.apply_action_to_board(nb, a)
-			score = evaluate(nb, seat) - card_cost(b, seat, E.card_rank(a["card"]))
+			score = evaluate(nb, seat, float(cfg["block"])) - card_cost(b, seat, E.card_rank(a["card"]))
 			keys = [a["key"]]
 		score += _rand(rnd) * float(cfg["noise"])
 		if score > best_score:

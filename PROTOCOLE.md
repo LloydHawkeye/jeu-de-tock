@@ -1,6 +1,6 @@
 # Protocole client ⇄ serveur
 
-Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`), ou, pour une partie en ligne du jeu Godot, une connexion P2P par Epic Online Services (voir [Jeu en ligne](#jeu-en-ligne-epic-online-services) plus bas). Le même protocole est parlé par le serveur Node (`server/`) et par le jeu Godot quand il héberge lui-même la partie (`godot/scripts/host/`). Chaque message est un objet JSON avec un champ `t` (type). Le serveur est l'unique arbitre : il calcule les coups légaux et les envoie au joueur dont c'est le tour. Le client renvoie seulement la **clé** du coup choisi.
+Le « serveur » est le jeu qui héberge la partie (`godot/scripts/host/`), le « client » le jeu de chaque joueur (l'hôte compris, pour sa propre interface). Une connexion WebSocket sur `/ws` (ex. `ws://192.168.1.12:3000/ws`, réseau local), ou, pour une partie en ligne, une connexion P2P par Epic Online Services (voir [Jeu en ligne](#jeu-en-ligne-epic-online-services) plus bas). Chaque message est un objet JSON avec un champ `t` (type). Le serveur est l'unique arbitre : il calcule les coups légaux et les envoie au joueur dont c'est le tour. Le client renvoie seulement la **clé** du coup choisi.
 
 ## Client → serveur
 
@@ -13,7 +13,8 @@ Une connexion WebSocket sur `/ws` (ex. `ws://localhost:3000/ws`), ou, pour une p
 | `rename` | `name` | Change de nom. |
 | `sit` | `seat` (0 à 3) | Prend une place libre (dans le salon) ou la place d'un bot (en cours de partie). |
 | `add_bot` / `clear_seat` | `seat` | Hôte, dans le salon : ajoute un bot (niveau moyen) ou libère une place. |
-| `bot_level` | `seat`, `level: 'facile'\|'moyen'\|'fort'` | Hôte, dans le salon : niveau du bot de cette place. |
+| `swap_seats` | `a`, `b` (0 à 3) | Dans le salon : échange deux places (joueurs, bots ou place libre), par exemple pour changer d'équipe. Un joueur échange sa propre place ; l'hôte, deux places quelconques. |
+| `bot_level` | `seat`, `level: 'facile'\|'moyen'\|'fort'\|'expert'` | Hôte, dans le salon : niveau du bot de cette place. |
 | `options` | `options: {blockedHand: 'one'\|'all', sevenEatsTeam: bool, dealMode: 'classic'\|'five', jokers: bool, eater: '7'\|'K', swapOwn: bool}` | Hôte, dans le salon. `blockedHand: 'all'` (défaut) : un joueur bloqué défausse toute sa main seulement s'il ne peut plus jouer de la donne (aucun pion sur la piste), sinon une carte ; `'one'` : toujours une carte. `dealMode: 'classic'` (défaut) : 5, 4, 4 ; `'five'` : toujours 5 cartes (donnes 5, 5 puis 3). `jokers: true` : 2 jokers en plus dans le paquet (non par défaut). `eater: 'K'` (défaut) : le Roi mange tous les pions sur son passage (règle classique), le 7 ne mange qu'à l'arrivée ; `'7'` : variante de la table, c'est le 7 qui mange tout. `sevenEatsTeam` s'applique à la carte qui mange tout. `swapOwn: true` : le Valet peut aussi échanger deux de ses propres pions (non par défaut). |
 | `replace_by_bot` | `seat` | Hôte, en cours de partie : un bot prend la place d'un autre joueur (absent, ou qui ne joue plus). Ce joueur la reprend s'il revient (`join`, reconnexion) ou avec `sit`. |
 | `start` | — | Hôte : lance la partie (les places vides deviennent des bots). Sert aussi pour la revanche. |
@@ -101,11 +102,10 @@ Les cartes sont notées `rang + couleur` : rangs `A 2 … 10 J Q K`, couleurs `S
 
 ## HTTP
 
-- `GET /` : le client web.
-- `GET /api/cards` : `{base: "/assets/cards/", files: [...], langs: {en: {base: "/assets/cards/en/", files: [...]}}}`, la liste des images de cartes personnalisées, et celles de chaque autre langue (elles remplacent les premières carte par carte).
-
-**Langues.** Chaque ligne du journal porte, en plus de son texte français (`text`), un message traduisible `m` : un modèle français (`tpl`, avec `{0}`, `{1}`… et `{pN}` pour le nom du joueur N) et ses valeurs (`args` : texte gardé tel quel, ou message à traduire lui aussi). Le client l'affiche dans la langue du joueur avec le dictionnaire `web/i18n/en.json`. Les erreurs (`message`) et les messages de la table (discussion, `system: true`) restent en français : le client les reconnaît grâce aux modèles du dictionnaire (« {0} a rejoint la table. »).
 - `GET /health` : renvoie `ok`.
+- Toute autre adresse (par exemple celle d'invitation, `/?room=CODE`, ouverte dans un navigateur) : une courte page qui explique comment rejoindre avec le jeu. Depuis la 1.3.0, le jeu ne sert plus de client web ni d'images de cartes (`/api/cards`) : chaque jeu a les siennes.
+
+**Langues.** Chaque ligne du journal porte, en plus de son texte français (`text`), un message traduisible `m` : un modèle français (`tpl`, avec `{0}`, `{1}`… et `{pN}` pour le nom du joueur N) et ses valeurs (`args` : texte gardé tel quel, ou message à traduire lui aussi). Le client l'affiche dans la langue du joueur avec le dictionnaire `godot/assets/i18n/en.json`. Les erreurs (`message`) et les messages de la table (discussion, `system: true`) restent en français : le client les reconnaît grâce aux modèles du dictionnaire (« {0} a rejoint la table. »).
 
 ## Jeu en ligne (Epic Online Services)
 

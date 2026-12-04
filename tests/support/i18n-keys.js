@@ -1,10 +1,10 @@
 /**
- * Phrases françaises à traduire (clés du dictionnaire web/i18n/en.json), relevées dans le code :
- *   - client web : t('…'), textes fixes de index.html, textes des cartes, couleurs et équipes ;
- *   - moteur et serveur : messages du journal msg('…'), erreurs, messages de la table ({0} = nom) ;
- *   - jeu Godot : tr("…") et textes fixes de l'interface (_label, _button, .text = …, aides).
- * Utilisé par le test de couverture (server/test/i18n.test.js) ; lancé seul, affiche les phrases manquantes :
- *   node server/test-support/i18n-keys.js
+ * Phrases françaises à traduire (clés du dictionnaire godot/assets/i18n/en.json), relevées dans le code du jeu :
+ *   - interface : tr("…"), _t("…"), L.t("…") et textes fixes (_label, _button, .text = …, aides) ;
+ *   - moteur (scripts/host/engine.gd) : messages du journal msg("…") et coups refusés ;
+ *   - parties hébergées (room.gd, rooms.gd) et jeu en ligne (online/) : messages de la table et erreurs.
+ * Utilisé par le test de couverture (tests/i18n.test.js) ; lancé seul, affiche les phrases manquantes :
+ *   node tests/support/i18n-keys.js
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +14,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const hasLetters = (s) => /\p{L}{2,}/u.test(s);
 
-/** Chaînes JS/GDScript entre guillemets simples ou doubles (échappements \' \" \n gardés tels quels). */
+/** Chaînes GDScript entre guillemets simples ou doubles (échappements \' \" \n gardés tels quels). */
 const QUOTED = String.raw`(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)")`;
 const unescape = (s) => s.replace(/\\n/g, '\n').replace(/\\(['"\\])/g, '$1');
 
@@ -27,57 +27,14 @@ function collect(src, re) {
   return out;
 }
 
-/** Littéral de gabarit JS sans ${…} : t(`…`). */
-function collectBackticks(src, prefix) {
-  return [...src.matchAll(new RegExp(`${prefix}\\(\\s*\`([^\`$]*)\``, 'g'))].map((m) => m[1]);
-}
-
-function webKeys() {
-  const keys = [];
-  for (const f of ['web/js/app.js', 'web/js/cards.js', 'web/js/i18n.js']) {
-    const src = read(f);
-    keys.push(...collect(src, new RegExp(String.raw`\bt\(\s*${QUOTED}`, 'g')), ...collectBackticks(src, String.raw`\bt`));
+/** Moteur de règles : messages du journal msg("…") et coups refusés (return "Phrase…" ou return "…" if … else "…"). */
+function engineKeys() {
+  const engine = read('godot/scripts/host/engine.gd');
+  const keys = collect(engine, new RegExp(String.raw`\bmsg\(\s*${QUOTED}`, 'g'));
+  const refusal = new RegExp(String.raw`\breturn\s+${QUOTED}(?:\s+if\b[^\n]*\belse\s+${QUOTED})?`, 'g');
+  for (const m of engine.matchAll(refusal)) {
+    for (const raw of m.slice(1)) if (raw !== undefined && /^\p{Lu}.* /u.test(raw)) keys.push(unescape(raw));
   }
-  // Textes des cartes (traduits au moment de l'affichage) : valeurs text, small, note, pill, ribbon, noms.
-  const cards = read('web/js/cards.js');
-  keys.push(...collect(cards, new RegExp(String.raw`\b(?:text|small|note|pill|ribbon):\s*${QUOTED}`, 'g')));
-  const rankName = cards.match(/RANK_NAME = \{([^}]*)\}/)[1];
-  keys.push(...collect(rankName, new RegExp(String.raw`:\s*${QUOTED}`, 'g')));
-  const consts = read('web/js/constants.js');
-  keys.push(...collect(consts, new RegExp(String.raw`name:\s*${QUOTED}`, 'g')));
-  keys.push(...collect(consts.match(/TEAM_NAMES = \[([^\]]*)\]/)[1], new RegExp(QUOTED, 'g')));
-  keys.push('facile', 'moyen', 'fort'); // niveaux des bots
-  // Page : textes hors des blocs propres à une langue (data-lang), des scripts et des data-no-i18n.
-  let html = read('web/index.html')
-    .replace(/<div[^>]*data-lang="[^"]*"[^>]*>[\s\S]*?<\/div>\s*(?=<\/form>|<div[^>]*data-lang)/g, '')
-    .replace(/<script[\s\S]*?<\/script>/g, '')
-    .replace(/<head>[\s\S]*?<\/head>/, '');
-  for (const m of html.matchAll(/>([^<>]+)</g)) {
-    const s = m[1].replace(/&amp;/g, '&').trim();
-    if (hasLetters(s)) keys.push(s);
-  }
-  for (const m of html.matchAll(/\b(?:placeholder|title|aria-label)="([^"]*)"/g)) if (hasLetters(m[1])) keys.push(m[1]);
-  return keys;
-}
-
-/** Texte français composé par le serveur (`${nom} a rejoint la table.`) → modèle « {0} a rejoint la table. ». */
-function templateOf(tpl) {
-  let k = 0;
-  return tpl.replace(/\$\{[^}]*\}/g, () => `{${k++}}`);
-}
-
-function serverKeys() {
-  const keys = [];
-  const engine = read('server/src/engine.js');
-  keys.push(...collect(engine, new RegExp(String.raw`\bmsg\(\s*${QUOTED}`, 'g')));
-  keys.push(...collect(engine, new RegExp(String.raw`new RuleError\(\s*${QUOTED}`, 'g')));
-  // RuleError(cond ? 'a' : "b") : les deux branches.
-  for (const m of engine.matchAll(/new RuleError\(([^;]*)\);/g)) keys.push(...collect(m[1], new RegExp(QUOTED, 'g')));
-  const rooms = read('server/src/rooms.js');
-  keys.push(...collect(rooms, new RegExp(String.raw`new UserError\(\s*${QUOTED}`, 'g')));
-  keys.push(...collect(rooms, new RegExp(String.raw`message:\s*${QUOTED}`, 'g')));
-  keys.push(...collect(rooms, new RegExp(String.raw`systemChat\(\s*${QUOTED}`, 'g')));
-  for (const m of rooms.matchAll(/(?:systemChat|new UserError)\(\s*`([^`]*)`/g)) keys.push(templateOf(m[1]));
   return keys;
 }
 
@@ -100,8 +57,18 @@ function godotKeys() {
     keys.push(...collect(src, new RegExp(String.raw`\bnotify_closed\(\s*${QUOTED}`, 'g')));
     // Lignes d'invitation : _invite_row(parent, "titre", "bouton", "quoi").
     for (const m of src.matchAll(/_invite_row\(\w+,([^)\n]*)\)/g)) keys.push(...collect(m[1], new RegExp(QUOTED, 'g')));
+    // Texte au choix : x.text = "a" if … else ("b" if … else "c").
+    for (const m of src.matchAll(/\.text\s*=\s*"[^"\n]*"\s+if\b[^\n]*/g)) keys.push(...collect(m[0], new RegExp(QUOTED, 'g')));
+    // Listes traduites à l'affichage : couleurs, équipes, noms des cartes, niveaux des bots, tailles des cartes.
+    for (const m of src.matchAll(/^const (?:SEAT_NAMES|TEAM_NAMES|RANK_NAME|BOT_LEVELS|CARD_SIZES) := ([^\n]*)/gm)) {
+      keys.push(...collect(m[1].replace(/"[A-Z0-9]{1,2}":/g, ''), new RegExp(QUOTED, 'g')));
+    }
+    // Faces des cartes dessinées par le jeu : "text", "small", "note", "pill", "ribbon".
+    keys.push(...collect(src, new RegExp(String.raw`"(?:text|small|note|pill|ribbon)":\s*${QUOTED}`, 'g')));
   }
   const room = read('godot/scripts/host/room.gd') + read('godot/scripts/host/rooms.gd');
+  // Erreurs envoyées aux joueurs : {"t": "error", "message": "…"}.
+  keys.push(...collect(room, new RegExp(String.raw`"message":\s*${QUOTED}`, 'g')));
   for (const m of room.matchAll(new RegExp(String.raw`(?:return|system_chat\()\s*${QUOTED}`, 'g'))) {
     const raw = m.slice(1).find((x) => x !== undefined);
     if (raw) keys.push(unescape(raw).replace(/%s|%d/g, (() => { let k = 0; return () => `{${k++}}`; })()));
@@ -120,13 +87,13 @@ function godotKeys() {
 
 /** Toutes les phrases à traduire, sans doublons, avec au moins un mot. */
 export function i18nKeys() {
-  // Hors traduction : textes factices de la visite guidée de Godot (« %d pas », « exprès ») et marques BBCode.
-  const all = [...webKeys(), ...serverKeys(), ...godotKeys()].filter((k) => hasLetters(k) && !/%d|\[color=/.test(k));
+  // Hors traduction : textes factices de la visite guidée (« %d pas », « exprès ») et marques BBCode.
+  const all = [...engineKeys(), ...godotKeys()].filter((k) => hasLetters(k) && !/%d|\[color=/.test(k));
   return [...new Set(all)];
 }
 
 export function readDict(lang = 'en') {
-  return JSON.parse(read(`web/i18n/${lang}.json`));
+  return JSON.parse(read(`godot/assets/i18n/${lang}.json`));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

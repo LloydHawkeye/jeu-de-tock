@@ -1,0 +1,13 @@
+{
+  "name": "tock-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tests du jeu Tock : règles et bots, réseau local, jeu en ligne (EOS) et traductions. Ils pilotent le jeu Godot.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

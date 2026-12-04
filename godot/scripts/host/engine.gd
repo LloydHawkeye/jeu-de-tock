@@ -1,6 +1,5 @@
-## Moteur de règles du Tock — port GDScript de server/src/engine.js (mêmes règles, même hasard,
-## mêmes clés de coups). Il sert quand le jeu Godot héberge lui-même la partie.
-## Les deux moteurs sont comparés coup par coup par godot/tests/engine_check.gd.
+## Moteur de règles du Tock (REGLES.md) : coups légaux, donnes, échanges, journal. Il sert au jeu qui héberge
+## la partie, seul arbitre des règles. Testé par godot/tests/rules_check.gd.
 ##
 ## Positions des pions : -1 enclos, 0..71 case de l'anneau, 100..103 maison du propriétaire.
 ## Les fonctions qui peuvent refuser un coup renvoient un message d'erreur ("" si tout va bien).
@@ -255,9 +254,7 @@ static func walk_track(b: Dictionary, occ: Array, s: int, from: int, n: int, dir
 			elif mode == "sevenOpp" and team_of(os) != team_of(s):
 				captures.append([os, oi])
 			elif last:
-				if os == s:
-					return null
-				captures.append([os, oi])
+				captures.append([os, oi]) # adversaire, partenaire… ou son propre pion
 		path.append(sq)
 	return {"to": path[-1] if not path.is_empty() else from, "path": path, "captures": captures}
 
@@ -397,7 +394,7 @@ static func is_used(used: Array, s: int, i: int) -> bool:
 
 
 static func can_complete_seven(b: Dictionary, seat: int, remaining: int, used: Array, mode: String) -> bool:
-	if remaining == 0 or team_done(b, seat):
+	if remaining == 0:
 		return true
 	var cs := controlled_seat(b, seat)
 	for i in PAWNS:
@@ -431,7 +428,7 @@ static func seven_options(b: Dictionary, seat: int, remaining: int, used: Array,
 					apply_sim(nb, cs, i, res, false)
 					var u2 := used.duplicate()
 					u2.append([cs, i])
-					if not team_done(nb, seat) and not can_complete_seven(nb, seat, remaining - k, u2, mode):
+					if not can_complete_seven(nb, seat, remaining - k, u2, mode): # le 7 se joue en entier
 						continue
 				var o := {"pawn": [cs, i], "steps": k, "piste": fo["piste"]}
 				o.merge(res)
@@ -806,7 +803,7 @@ static func apply_action(state: Dictionary, seat: int, key: String) -> String:
 				add_log(state, seat, msg("{0} joue le 7 : {1} (reste {2}).", ["{p%d}" % seat, move_text(seat, s3, as_move), str(rest)]))
 			else:
 				add_log(state, seat, msg("{0} joue le 7 : {1}.", ["{p%d}" % seat, move_text(seat, s3, as_move)]))
-			if rest == 0 or team_done(b, seat):
+			if rest == 0:
 				var card: String = sv["card"]
 				state["seven"] = null
 				play_card(state, seat, card)

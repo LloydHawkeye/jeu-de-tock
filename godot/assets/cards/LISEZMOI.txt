@@ -1,3 +1,3 @@
 Dépose ici tes images de cartes : A.png, 2.png ... 10.png, J.png, Q.png, K.png (rapport 5 x 7, ex. 500 x 700 px).
-Elles seront utilisées à la fois par le client web et par le client Godot (le serveur les publie).
+Le jeu les intègre à son exe à chaque export (sous-dossier en/ : images anglaises).
 Détails et texte à écrire sur chaque carte : voir CARTES.md à la racine du projet.

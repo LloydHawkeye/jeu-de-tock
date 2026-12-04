@@ -1,5 +1,5 @@
 ## Connexion au serveur du Tock (autoload « Net »), avec reconnexion automatique :
-##   ws://… ou wss://…   WebSocket (serveur Node, jeu Godot qui héberge sur le réseau local, ou ce jeu lui-même) ;
+##   ws://… ou wss://…   WebSocket (jeu qui héberge sur le réseau local, ou ce jeu lui-même) ;
 ##   eos://<identifiant> partie en ligne : P2P avec l'hôte par Epic Online Services (online.gd).
 ## Les messages sont les mêmes dans les deux cas (PROTOCOLE.md).
 extends Node

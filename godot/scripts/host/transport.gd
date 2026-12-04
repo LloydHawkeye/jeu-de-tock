@@ -1,6 +1,7 @@
 ## Petit serveur HTTP + WebSocket (RFC 6455) sur un seul port, pour que le jeu Godot héberge
-## la partie sans Node : il sert le client web (dossier web/) aux amis et la passerelle /ws
-## utilisée par les clients web et Godot. Tout est non bloquant : poll() à chaque image.
+## la partie : la passerelle /ws utilisée par les jeux qui la rejoignent (réseau local) et par l'interface de l'hôte.
+## Une autre adresse ouverte dans un navigateur donne une courte page qui explique comment rejoindre avec le jeu.
+## Tout est non bloquant : poll() à chaque image.
 extends RefCounted
 
 const WS_GUID := "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -10,32 +11,19 @@ const MAX_WS_OUT := 8 * 1024 * 1024
 const HTTP_TIMEOUT_MS := 15000
 const PING_EVERY_MS := 25000
 const DEAD_AFTER_MS := 70000
-const IMAGE_EXT := ["png", "jpg", "jpeg", "webp", "svg"]
-const MIME := {
-	"html": "text/html; charset=utf-8",
-	"js": "text/javascript; charset=utf-8",
-	"mjs": "text/javascript; charset=utf-8",
-	"css": "text/css; charset=utf-8",
-	"json": "application/json; charset=utf-8",
-	"png": "image/png",
-	"jpg": "image/jpeg",
-	"jpeg": "image/jpeg",
-	"webp": "image/webp",
-	"svg": "image/svg+xml",
-	"ico": "image/x-icon",
-	"txt": "text/plain; charset=utf-8",
-	"md": "text/markdown; charset=utf-8",
-	"woff2": "font/woff2",
-}
 const REASONS := {
-	101: "Switching Protocols", 200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found",
-	405: "Method Not Allowed", 431: "Request Header Fields Too Large",
+	101: "Switching Protocols", 200: "OK", 400: "Bad Request", 405: "Method Not Allowed",
+	431: "Request Header Fields Too Large",
 }
-const NO_WEB_PAGE := """<!doctype html><meta charset="utf-8"><title>Tock</title>
-<body style="font-family:sans-serif;background:#123326;color:#eef5ef;padding:2em">
-<h1>Tock</h1><p>Cette partie est hébergée par le jeu Godot, mais ce jeu ne contient pas le client web
-(il a été exporté sans le module addons/tock_export). Les joueurs Godot du même Wi-Fi peuvent quand même se connecter
-avec l'adresse <code>ws://…/ws</code>.</p></body>"""
+## Page d'une adresse ouverte dans un navigateur : le jeu se joue avec le jeu Tock, pas dans un navigateur.
+const INFO_PAGE := """<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Tock</title><body style="font-family:sans-serif;background:#123326;color:#eef5ef;padding:2em;max-width:40em">
+<h1>Tock</h1>
+<p>Cette adresse sert à rejoindre une partie hébergée sur le réseau local par le jeu <b>Tock!</b>.
+Ouvre le jeu, déplie « Réseau local (même Wi-Fi) » sur l'accueil et colle l'adresse que l'hôte t'a donnée.</p>
+<p lang="en">This address is for joining a game hosted on the local network by the <b>Tock!</b> game.
+Open the game, expand “Local network (same Wi-Fi)” on the home screen and paste the address the host gave you.</p>
+</body></html>"""
 
 
 ## Une connexion TCP : requête HTTP, puis WebSocket si le client demande /ws.
@@ -108,7 +96,6 @@ class Conn:
 var mgr # rooms.gd
 var server := TCPServer.new()
 var conns: Array = []
-var web_root := "" # dossier du client web ("" : absent)
 var port := 0
 
 
@@ -293,66 +280,7 @@ func _serve(c: Conn, method: String, path: String) -> void:
 	if path == "/health":
 		_reply(c, 200, "text/plain", "ok".to_utf8_buffer(), head_only)
 		return
-	if path == "/api/cards":
-		# Images d'une autre langue (assets/cards/en/) : elles remplacent les premières carte par carte.
-		var langs := {}
-		for lang in ["en"]:
-			var lf := card_files("assets/cards/" + lang)
-			if not lf.is_empty():
-				langs[lang] = {"base": "/assets/cards/%s/" % lang, "files": lf}
-		_reply(c, 200, "application/json", JSON.stringify({"base": "/assets/cards/", "files": card_files(), "langs": langs}, "", false).to_utf8_buffer(), head_only)
-		return
-	if web_root == "":
-		if path == "/" or path == "/index.html":
-			_reply(c, 200, MIME["html"], NO_WEB_PAGE.to_utf8_buffer(), head_only)
-		else:
-			_reply(c, 404, "text/plain; charset=utf-8", "Introuvable".to_utf8_buffer(), head_only)
-		return
-	var rel := percent_decode(path)
-	for seg in rel.split("/"):
-		if seg == ".." or seg.contains("\\") or seg.contains(":"):
-			_reply(c, 403, "text/plain; charset=utf-8", "Interdit".to_utf8_buffer(), head_only)
-			return
-	var file := web_root.path_join(rel.trim_prefix("/"))
-	if rel.ends_with("/") or DirAccess.dir_exists_absolute(file):
-		file = file.path_join("index.html")
-	if not FileAccess.file_exists(file):
-		_reply(c, 404, "text/plain; charset=utf-8", "Introuvable".to_utf8_buffer(), head_only)
-		return
-	var ext := file.get_extension().to_lower()
-	var cache := "no-cache" if ext in ["html", "js", "css"] else "public, max-age=3600"
-	_reply(c, 200, MIME.get(ext, "application/octet-stream"), FileAccess.get_file_as_bytes(file), head_only, cache)
-
-
-## Décode les %XX d'un chemin d'URL (String.uri_decode ignore les minuscules et change « + » en espace).
-static func percent_decode(s: String) -> String:
-	var src := s.to_utf8_buffer()
-	var out := PackedByteArray()
-	var i := 0
-	while i < src.size():
-		if src[i] == 37 and i + 2 < src.size():
-			var hx := src.slice(i + 1, i + 3).get_string_from_ascii()
-			if hx.is_valid_hex_number():
-				out.append(hx.hex_to_int())
-				i += 3
-				continue
-		out.append(src[i])
-		i += 1
-	return out.get_string_from_utf8()
-
-
-## Images de cartes personnalisées déposées dans web/assets/cards/.
-func card_files(sub := "assets/cards") -> Array:
-	var out := []
-	if web_root == "":
-		return out
-	var dir := DirAccess.open(web_root.path_join(sub))
-	if dir == null:
-		return out
-	for f in dir.get_files():
-		if IMAGE_EXT.has(f.get_extension().to_lower()):
-			out.append(f)
-	return out
+	_reply(c, 200, "text/html; charset=utf-8", INFO_PAGE.to_utf8_buffer(), head_only)
 
 
 # ------------------------------------------------------------------ WebSocket

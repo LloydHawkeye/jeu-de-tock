@@ -1,5 +1,5 @@
-## Langues du jeu (même principe que web/js/i18n.js) : le français est écrit dans le code ; les autres langues
-## viennent du dictionnaire « phrase française → traduction » du client web (web/i18n/en.json), partagé.
+## Langues du jeu : le français est écrit dans le code ; les autres langues viennent d'un dictionnaire
+## « phrase française → traduction » (assets/i18n/en.json, intégré à l'exe par addons/tock_export).
 ##
 ## Les textes fixes de l'interface (étiquettes, boutons, aides) sont traduits automatiquement par Godot dès que
 ## la langue change. Les textes composés passent par t() :
@@ -21,12 +21,12 @@ static func default_lang() -> String:
 	return "fr" if OS.get_locale_language() == "fr" else "en"
 
 
-## Charge la langue depuis le dossier du client web (web_root) et l'applique à toute l'interface.
-static func set_lang(l: String, web_root: String) -> void:
+## Charge la langue (dictionnaire de assets/i18n/) et l'applique à toute l'interface.
+static func set_lang(l: String) -> void:
 	lang = l if LANGS.has(l) else "fr"
 	_dict = {}
-	if lang != "fr" and web_root != "":
-		var raw := FileAccess.get_file_as_string(web_root.path_join("i18n/%s.json" % lang))
+	if lang != "fr":
+		var raw := FileAccess.get_file_as_string("res://assets/i18n/%s.json" % lang)
 		var d = JSON.parse_string(raw) if raw != "" else null
 		if d is Dictionary:
 			_dict = d

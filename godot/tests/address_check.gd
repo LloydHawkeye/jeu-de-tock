@@ -8,6 +8,7 @@ const CASES := [
 	["https://tock.example.com/?room=LMEN5", "wss://tock.example.com/ws", "LMEN5"],
 	["wss://tock.example.com/ws", "wss://tock.example.com/ws", ""],
 	["  http://192.168.1.12:3000/?room=ab2cd  ", "ws://192.168.1.12:3000/ws", "AB2CD"],
+	["192.168.1.12:3000/?room=K7QX2", "ws://192.168.1.12:3000/ws", "K7QX2"], # adresse donnée par le salon (1.3.0)
 	["192.168.1.12", "ws://192.168.1.12:3000/ws", ""],
 	["192.168.1.12:3001", "ws://192.168.1.12:3001/ws", ""],
 	["monpc.local", "ws://monpc.local:3000/ws", ""],

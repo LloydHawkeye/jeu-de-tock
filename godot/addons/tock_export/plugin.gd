@@ -1,14 +1,14 @@
-## Module de l'éditeur : branche l'export du client web (web_export.gd) sur les exports du jeu.
+## Module de l'éditeur : branche l'intégration des cartes et des traductions (assets_export.gd) sur les exports du jeu.
 @tool
 extends EditorPlugin
 
-const WebExport = preload("res://addons/tock_export/web_export.gd")
+const AssetsExport = preload("res://addons/tock_export/assets_export.gd")
 
 var _export: EditorExportPlugin
 
 
 func _enter_tree() -> void:
-	_export = WebExport.new()
+	_export = AssetsExport.new()
 	add_export_plugin(_export)
 
 

@@ -1,6 +1,6 @@
 /**
- * Scénario de partie en ligne complète, joué contre n'importe quel serveur du Tock :
- * le serveur Node (test/server.test.js) ou le jeu Godot qui héberge lui-même (test/godot.test.js).
+ * Scénario de partie complète par WebSocket, joué contre le jeu Godot qui héberge sur le réseau local
+ * (tests/godot.test.js) : les clients de test parlent le protocole de PROTOCOLE.md, comme le jeu d'un invité.
  */
 import assert from 'node:assert/strict';
 
@@ -74,7 +74,7 @@ export class TestClient {
 
 /**
  * Room privée, 2 humains + 2 bots, erreurs attendues, options, reconnexion, pilote automatique,
- * partie jusqu'à la victoire puis revanche. `base` : adresse HTTP du serveur (http://hôte:port).
+ * partie jusqu'à la victoire puis revanche. `base` : adresse HTTP du jeu qui héberge (http://hôte:port).
  */
 export async function playFullOnlineGame(t, base) {
   const url = `${base.replace(/^http/, 'ws')}/ws`;
@@ -82,11 +82,10 @@ export async function playFullOnlineGame(t, base) {
     for (const c of openClients) if (c.ws && c.ws.readyState <= 1) c.ws.close();
   });
 
-  // Le client web est servi par le même serveur.
-  const page = await fetch(`${base}/api/cards`).then((r) => r.json());
-  assert.ok(Array.isArray(page.files));
-  const html = await fetch(`${base}/`).then((r) => r.text());
-  assert.match(html, /<html|<!doctype/i);
+  // Une adresse ouverte dans un navigateur explique comment rejoindre avec le jeu.
+  const html = await fetch(`${base}/?room=ABCDE`).then((r) => r.text());
+  assert.match(html, /<!doctype html>[\s\S]*Réseau local \(même Wi-Fi\)/i);
+  assert.equal(await fetch(`${base}/health`).then((r) => r.text()), 'ok');
 
   const alice = new TestClient(url, { name: 'Alice', autoplay: false });
   await alice.open();
@@ -182,6 +181,13 @@ export async function playAbsentPlayer(t, base) {
   const code = (await alice.waitFor((m) => m.t === 'state')).room.code;
   await bob.open();
   bob.send({ t: 'join', code, name: 'Bob' });
+  await bob.waitFor((m) => m.t === 'state' && m.room.yourSeat === 1);
+  // Changer de place : un joueur échange la sienne (« Échanger ») ; seul l'hôte échange celles des autres.
+  bob.send({ t: 'swap_seats', a: 2, b: 3 });
+  await bob.waitFor((m) => m.t === 'error');
+  bob.send({ t: 'swap_seats', a: 1, b: 0 });
+  await bob.waitFor((m) => m.t === 'state' && m.room.yourSeat === 0);
+  alice.send({ t: 'swap_seats', a: 0, b: 1 });
   await bob.waitFor((m) => m.t === 'state' && m.room.yourSeat === 1);
   alice.send({ t: 'replace_by_bot', seat: 1 });
   await alice.waitFor((m) => m.t === 'error'); // pas dans le salon

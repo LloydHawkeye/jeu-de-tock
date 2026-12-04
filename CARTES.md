@@ -4,11 +4,11 @@ En attendant tes images, le jeu **dessine lui-même les cartes**, avec leur pouv
 
 ## Où déposer les images
 
-Dans **`web/assets/cards/`** : le serveur les publie pour le client web, et le jeu Godot intègre ce dossier à son exe. Un jeu Godot connecté à un serveur télécharge en plus les images que ce serveur a et pas lui.
+Dans **`godot/assets/cards/`** : le jeu intègre ce dossier à son exe à chaque export.
 
-Recharge la page web, ou relance le jeu Godot depuis l'éditeur, pour voir les nouvelles images. Le jeu exporté ne les a qu'après un nouvel export.
+Relance le jeu depuis l'éditeur pour voir les nouvelles images. Le jeu exporté ne les a qu'après un nouvel export.
 
-**Autres langues** : les images d'une langue vont dans un sous-dossier, par exemple `web/assets/cards/en/` pour l'anglais (mêmes noms de fichiers). Un joueur qui a choisi cette langue les voit à la place des images françaises, carte par carte.
+**Autres langues** : les images d'une langue vont dans un sous-dossier, par exemple `godot/assets/cards/en/` pour l'anglais (mêmes noms de fichiers). Un joueur qui a choisi cette langue les voit à la place des images françaises, carte par carte.
 
 ## Noms de fichiers
 
@@ -22,7 +22,7 @@ A.png  2.png  3.png  4.png  5.png  6.png  7.png  8.png  9.png  10.png  J.png  Q.
 - Variante avec jokers : `JK.png` (ou `JOKER.png`) pour les deux jokers, ou une image par joker : `JKR.png` (rouge) et `JKB.png` (noir).
 - **Facultatif** : une image pour une carte précise, en ajoutant la couleur : `S` = pique, `H` = cœur, `D` = carreau, `C` = trèfle. Exemple : `7H.png` (7 de cœur) est utilisé avant `7.png`.
 - Formats acceptés : **PNG**, JPG, WebP (ou SVG).
-- **Règle classique** (par défaut : le Roi mange tout) : les images habituelles du 7 (« MANGEUR ») et du Roi sont celles de la variante « le 7 mange tout ». Avec la règle classique, le jeu cherche `7H-classique.webp` (ou `7-classique.webp` pour les 4 couleurs) et `KH-mangeur.webp` (ou `K-mangeur.webp`), dans `web/assets/cards/` et dans `en/`. Sans ces images, il dessine lui-même ces deux cartes avec le bon texte.
+- **Règle classique** (par défaut : le Roi mange tout) : les images habituelles du 7 (« MANGEUR ») et du Roi sont celles de la variante « le 7 mange tout ». Avec la règle classique, le jeu cherche `7H-classique.webp` (ou `7-classique.webp` pour les 4 couleurs) et `KH-mangeur.webp` (ou `K-mangeur.webp`), dans `godot/assets/cards/` et dans `en/`. Sans ces images, il dessine lui-même ces deux cartes avec le bon texte.
 
 ## Format conseillé
 

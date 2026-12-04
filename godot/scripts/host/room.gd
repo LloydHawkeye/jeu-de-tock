@@ -1,4 +1,4 @@
-## Une partie privée hébergée par le jeu Godot (port de la classe Room de server/src/rooms.js).
+## Une partie hébergée par le jeu : salon, places, bots, joueurs absents, déroulement.
 ## Les méthodes qui peuvent refuser une demande renvoient le message d'erreur ("" si tout va bien).
 extends RefCounted
 
@@ -198,6 +198,8 @@ func handle(c, msg: Dictionary) -> String:
 			return add_bot(c, msg.get("seat"))
 		"clear_seat":
 			return clear_seat(c, msg.get("seat"))
+		"swap_seats":
+			return swap_seats(c, msg.get("a"), msg.get("b"))
 		"bot_level":
 			return set_bot_level(c, msg.get("seat"), msg.get("level"))
 		"replace_by_bot":
@@ -276,6 +278,28 @@ func set_bot_level(c, v, level) -> String:
 		return "Niveau inconnu."
 	st["level"] = level
 	update()
+	return ""
+
+
+## Dans le salon : échange deux places (joueurs, bots ou place libre), par exemple pour changer d'équipe. Un joueur
+## échange sa propre place ; l'hôte peut échanger deux places quelconques.
+func swap_seats(c, va, vb) -> String:
+	if status != "lobby":
+		return "Impossible pendant une partie."
+	var a := seat_index(va)
+	var b := seat_index(vb)
+	if a < 0 or b < 0:
+		return "Place invalide."
+	var mine := seat_of(c.id)
+	if mine != a and mine != b:
+		var err := require_host(c)
+		if err != "":
+			return err
+	if a != b:
+		var t = seats[a]
+		seats[a] = seats[b]
+		seats[b] = t
+		update()
 	return ""
 
 

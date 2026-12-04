@@ -1,5 +1,4 @@
-## Gestion des parties privées quand le jeu Godot héberge lui-même (port de RoomManager,
-## server/src/rooms.js) : connexions, codes de partie, reconnexion, nettoyage.
+## Gestion des parties quand le jeu héberge : connexions, codes de partie, reconnexion, nettoyage.
 ## Le transport (transport.gd) appelle on_open / on_message / on_close ; poll() fait tourner les minuteries.
 extends RefCounted
 

@@ -5,15 +5,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { playFullOnlineGame, playAbsentPlayer } from '../test-support/online-scenario.js';
+import { playFullOnlineGame, playAbsentPlayer } from './support/online-scenario.js';
 
 /**
- * Tests du jeu Godot (godot/), lancés seulement si la variable GODOT donne le chemin de Godot 4.6 :
- *   GODOT="C:\...\Godot_v4.6-stable_win64_console.exe" npm test
+ * Tests du jeu Godot (godot/). Il faut le chemin de Godot 4.6 dans la variable GODOT :
+ *   $env:GODOT = "C:\...\Godot_v4.6-stable_win64_console.exe"; npm test
  */
 const GODOT = process.env.GODOT;
 const skip = !GODOT && 'variable GODOT non définie';
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const project = path.join(root, 'godot');
 
 /** Journal de Godot à part : les tests n'effacent pas les journaux du jeu (Godot n'en garde que quelques-uns). */
@@ -29,10 +29,20 @@ function runGodotScript(script, args = []) {
   });
 }
 
-test('Godot : le moteur GDScript joue exactement comme le moteur JS', { skip }, () => {
-  const traces = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tock-')), 'traces.json');
-  execFileSync(process.execPath, [path.join(project, 'tests', 'make_traces.mjs'), traces], { stdio: 'pipe' });
-  assert.match(runGodotScript('res://tests/engine_check.gd', [`--traces=${traces}`]), / 0 écart\(s\)/);
+// Sans Godot, presque rien n'est testé : c'est un échec, pas un simple oubli.
+test('Godot : la variable GODOT donne le chemin de Godot 4.6', () => {
+  assert.ok(GODOT, 'définis GODOT (chemin de Godot_v4.6-stable_win64_console.exe) pour tester le jeu');
+  assert.ok(fs.existsSync(GODOT), `Godot introuvable : ${GODOT}`);
+});
+
+test('Godot : règles du jeu et choix des bots (tests/rules_check.gd)', { skip, timeout: 300_000 }, () => {
+  let out;
+  try {
+    out = runGodotScript('res://tests/rules_check.gd');
+  } catch (e) {
+    assert.fail(`${e.stdout ?? ''}${e.stderr ?? ''}`.slice(-4000));
+  }
+  assert.match(out, / 0 échec\(s\)/, out.slice(-3000));
 });
 
 test('Godot : lecture des liens d’invitation collés', { skip }, () => {

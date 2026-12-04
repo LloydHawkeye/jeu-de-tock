@@ -1,10 +1,10 @@
-## Petits effets sonores synthétisés au lancement (aucun fichier audio) : les mêmes que la version web
-## (web/js/sound.js). À toi de jouer, pas d'un pion, pion mangé, échange, pion rentré, victoire.
+## Petits effets sonores synthétisés au lancement (aucun fichier audio).
+## À toi de jouer, pas d'un pion, pion mangé, échange, pion rentré, victoire.
 extends Node
 
 const RATE := 22050
 const ATTACK := 0.012 # montée du son (s)
-const FLOOR := 0.0001 # volume de départ et d'arrivée des rampes, comme dans la version web
+const FLOOR := 0.0001 # volume de départ et d'arrivée des rampes
 const PERIOD := 512 # échantillons d'une période de forme d'onde
 
 ## Notes de chaque effet : [fréquence (Hz), durée (s), forme d'onde, volume, départ (s)].
@@ -62,7 +62,7 @@ static func _render(notes: Array) -> AudioStreamWAV:
 		var stop := mini(count, start + int((dur + 0.02) * RATE))
 		for k in range(start, stop):
 			var t := float(k - start) / RATE
-			# Enveloppe : montée puis descente exponentielles (exponentialRampToValueAtTime de la version web).
+			# Enveloppe : montée puis descente exponentielles.
 			var g := FLOOR
 			if t < ATTACK:
 				g = FLOOR * pow(vol / FLOOR, t / ATTACK)

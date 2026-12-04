@@ -58,7 +58,7 @@ Copy-Item itch\LISEZMOI.txt build\itch\
 ```
 
 ```powershell
-butler push build/itch <pseudo>/tock:windows --userversion 1.2.2
+butler push build/itch <pseudo>/tock:windows --userversion 1.3.0
 ```
 
 ```powershell

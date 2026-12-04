@@ -1,5 +1,5 @@
 ## Données partagées du client : constantes du plateau, couleurs et pouvoirs des cartes.
-## Doit correspondre à server/src/engine.js (le serveur reste l'arbitre des règles).
+## Doit correspondre à scripts/host/engine.gd (l'hôte reste l'arbitre des règles).
 extends RefCounted
 
 const L = preload("res://scripts/i18n.gd")
@@ -28,7 +28,7 @@ const DANGER := Color("#ff6b6b")
 const RANK_NAME := {"A": "As", "J": "Valet", "Q": "Dame", "K": "Roi", "JK": "Joker"}
 const RANK_CORNER := {"A": "A", "J": "V", "Q": "D", "K": "R", "JK": ""} # joker : une étoile dessinée
 
-## Pouvoir écrit sur chaque carte (même texte que le client web et CARTES.md).
+## Pouvoir écrit sur chaque carte (même texte que CARTES.md).
 const CARD_POWERS := {
 	"A": {"big": "+1", "pill": "SORTIR", "text": "Sortir un pion", "small": "ou avancer de 1"},
 	"2": {"big": "+2", "text": "Avancer de 2"},
@@ -65,7 +65,7 @@ static func card_power(r: String) -> Dictionary:
 	return CARD_POWERS.get(r, {})
 
 
-## Règles affichées dans le jeu (même contenu que la fenêtre des règles du client web), par langue :
+## Règles affichées dans le jeu (résumé de REGLES.md), par langue :
 ## sections [titre, texte BBCode] avant et après le tableau des cartes, et cartes [carte montrée, nom, pouvoir].
 const RULES := {
 	"fr": {
@@ -88,7 +88,7 @@ const RULES := {
 		],
 		"after": [
 			["Jokers (option de la table)", "Le paquet a 54 cartes, mais les donnes n'en distribuent que 52 ; les 2 qui restent servent aux pioches des jokers. Après un joker, on pioche une carte du paquet en cours, puis on rejoue tout de suite, ou on garde ses cartes pour plus tard (bouton « Rejouer plus tard »). En fin de donne, un joueur qui a encore des cartes continue à jouer seul jusqu'à les avoir toutes jouées."],
-			["Manger", "Un pion qui termine son déplacement sur un autre pion le renvoie dans son enclos, même celui du partenaire. On ne peut pas s'arrêter sur son propre pion. On saute librement par-dessus les autres pions."],
+			["Manger", "Un pion qui termine son déplacement sur un autre pion le renvoie dans son enclos, même celui du partenaire. On peut aussi s'arrêter sur son propre pion (le jeu demande confirmation). On saute librement par-dessus les autres pions."],
 			["Qui mange tout sur son passage (règle de la table)", "Le [b]Roi[/b] (règle classique, par défaut), ou le [b]7[/b] (variante de la table). Cette carte mange tous les pions qu'elle dépasse et celui de sa case d'arrivée, y compris ceux de son équipe (sauf si la table décide de les épargner)."],
 			["Pion protégé 🛡", "Un pion qui vient de sortir, posé sur sa case départ, ne peut être ni mangé, ni dépassé, ni visé par un Valet tant qu'il n'a pas bougé. Il bloque tout le monde ! Son propriétaire peut, lui, le faire partir avec un Valet : il perd alors sa protection."],
 			["Maison", "On y entre depuis le [b]pieu[/b] (la flèche, 2 cases avant sa case départ), au compte exact ; sinon on continue et on refait un tour. Avec le compte exact, on peut aussi choisir de passer devant sa maison et de continuer sur la piste. Pas de saut dans la maison, et jamais à reculons.\n[i]Astuce : sortir un pion puis reculer de 4 le place à 2 cases de sa maison.[/i]"],
@@ -115,7 +115,7 @@ const RULES := {
 		],
 		"after": [
 			["Jokers (table option)", "The deck has 54 cards, but the deals only hand out 52; the 2 left over are used for joker draws. After a joker, you draw a card from the current deck, then play again right away, or keep your cards for later (“Play later” button). At the end of a deal, a player who still has cards keeps playing alone until they have played them all."],
-			["Capturing", "A pawn that ends its move on another pawn sends it back to its pen, even your partner's. You cannot stop on your own pawn. You freely jump over the other pawns."],
+			["Capturing", "A pawn that ends its move on another pawn sends it back to its pen, even your partner's. You may also stop on your own pawn (the game asks you to confirm). You freely jump over the other pawns."],
 			["Who captures everything it passes (table rule)", "The [b]King[/b] (classic rule, default), or the [b]7[/b] (house rule). That card captures every pawn it passes and the one where it lands, including your team's (unless the table decides to spare them)."],
 			["Protected pawn 🛡", "A pawn that has just come out, standing on its start square, cannot be captured, passed or targeted by a Jack until it has moved. It blocks everyone! Its owner may move it away with a Jack: it then loses its protection."],
 			["Home", "You enter it from the [b]stake[/b] (the arrow, 2 squares before your start square), with the exact count; otherwise you keep going and go round again. With the exact count, you may also choose to go past your home and keep going on the track. No jumping inside the home, and never backwards.\n[i]Tip: bringing a pawn out then moving back 4 puts it 2 squares from its home.[/i]"],
