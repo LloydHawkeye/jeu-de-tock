@@ -1,5 +1,5 @@
 ## Effets sonores du jeu : à toi de jouer, pas d'un pion, pion sorti, pion mangé, échange de pions, pion rentré,
-## victoire, carte jouée, donne (paquet battu, cartes distribuées), carte donnée ou reçue du partenaire.
+## victoire, carte jouée, donne (cartes distribuées), carte donnée ou reçue du partenaire.
 ## Les bruitages sont des fichiers du dossier assets/sounds/ (nom de l'effet, éventuellement suivi de -1, -2… :
 ## plusieurs variantes, tirées au hasard). Un effet sans fichier est synthétisé au lancement (petits bips).
 extends Node
@@ -26,7 +26,6 @@ const SOUNDS := {
 	],
 	"card": [[43, 0.07, "noise", 0.05, 0.0]],
 	"deal": [[43, 0.04, "noise", 0.03, 0.0]],
-	"shuffle": [[43, 0.05, "noise", 0.03, 0.0], [43, 0.05, "noise", 0.03, 0.07], [43, 0.05, "noise", 0.03, 0.14], [43, 0.08, "noise", 0.03, 0.21]],
 	"slide": [[43, 0.14, "noise", 0.03, 0.0]],
 	# Pion mangé, renvoyé dans son enclos : un coup grave, puis il « tombe » en glissant vers le grave pendant
 	# qu'il y vole.
@@ -49,7 +48,7 @@ const VARIED := ["enter", "capture", "card", "deal", "slide"]
 ## Un nouveau fichier se mesure de la même façon avant d'être ajouté ici.
 const GAIN := {
 	"capture": -5.4, "win": -2.9, "home": -9.5, "enter-1": -0.5, "enter-2": -0.6, "enter-3": -0.4,
-	"card-1": -0.7, "card-2": 2.0, "card-3": 1.1, "card-4": 0.8, "deal": -2.3, "shuffle": -1.4,
+	"card-1": -0.7, "card-2": 2.0, "card-3": 1.1, "card-4": 0.8, "deal": -2.3,
 	"slide-1": 0.4, "slide-2": 2.0, "slide-3": 2.3, "slide-4": -0.4,
 }
 

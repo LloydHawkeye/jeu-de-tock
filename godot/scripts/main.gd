@@ -70,7 +70,7 @@ var busy := false
 var sent_exchange_deal := -1
 var deal_anim := -1 # donne dont les cartes doivent encore arriver une à une dans la main
 var deal_times: Array = [] # instants (s) où mes cartes arrivent dans la main, une à une
-const DEAL_FIRST := 0.3 # première carte dans la main, après le paquet battu (s)
+const DEAL_FIRST := 0.3 # première carte dans la main, après l'annonce de la donne (s)
 const DEAL_GAP := 0.11 # d'une carte à la suivante (s)
 var deal_t0 := 0 # début de cette distribution (ms)
 var recv_card := "" # carte donnée par le partenaire, qui doit encore arriver dans la main
@@ -2220,8 +2220,7 @@ func _after_state(prev: Dictionary) -> void:
 		var title := _t("Première donne") if deal == 1 else (_t("Paquet rebattu") if fresh_deck else _t("Nouvelle donne"))
 		var first := _starter()
 		board.show_banner(title, _t("{0} cartes · tu commences", [n]) if first == seat else _t("{0} cartes · {1} commence", [n, _seat_name(first)]))
-		# On bat les cartes, puis elles arrivent une à une dans la main (_render_hand).
-		sound.play("shuffle")
+		# Les cartes arrivent une à une dans la main (_render_hand), chacune avec son bruit.
 		deal_times = []
 		for k in n:
 			deal_times.append(DEAL_FIRST + DEAL_GAP * k)
