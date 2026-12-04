@@ -1,6 +1,7 @@
 ## Crédits du jeu (fenêtre « Crédits » de l'accueil), en français et en anglais : sections [titre, texte BBCode].
 ## Les licences à afficher sont celles des logiciels livrés avec le jeu : Godot (MIT, et ses composants :
-## FreeType, ENet, mbed TLS…) et l'extension EOSG (MIT) ; Epic Online Services : la mention de ses marques.
+## FreeType, ENet, mbed TLS…) et l'extension EOSG (MIT) ; Epic Online Services : la mention de ses marques ;
+## les sons de Kenney (CC0, crédit facultatif mais mérité).
 extends RefCounted
 
 const AUTHOR := "LloydHawkeye"
@@ -42,6 +43,7 @@ static func sections(l: String) -> Array:
 			["Game design", AUTHOR],
 			["Card art", AUTHOR + ", with Google's Gemini AI"],
 			["Programming", AUTHOR + ", with the assistance of Anthropic's Claude AI"],
+			["Sounds", "Sound effects and jingle by [b]Kenney[/b] (www.kenney.nl): Casino Audio, Impact Sounds, Interface Sounds and Music Jingles packs, public domain (CC0)."],
 			["Game engine", "Made with [b]Godot Engine[/b] (godotengine.org), under the MIT license:\n[font_size=13]%s[/font_size]" % godot],
 			["Online play", "[b]Epic Online Services[/b]: anonymous sign-in (no account), game listings and peer-to-peer connections through Epic's relays.\nEpic, Epic Games, Epic Online Services and their logos are trademarks or registered trademarks of Epic Games, Inc. in the United States of America and elsewhere. This game is not developed, endorsed or sponsored by Epic Games.\n\n[b]EOSG[/b] plugin (Epic Online Services for Godot) by Delano Lourenco, under the MIT license:\n[font_size=13]%s[/font_size]" % eosg],
 			["Godot components", "Portions of this software are copyright © %s The FreeType Project (www.freetype.org). All rights reserved.\nENet: MIT license. mbed TLS: Apache 2.0 license. The full list is below." % ft],
@@ -51,6 +53,7 @@ static func sections(l: String) -> Array:
 		["Conception du jeu", AUTHOR],
 		["Illustrations des cartes", AUTHOR + ", avec l'IA Gemini de Google"],
 		["Programmation", AUTHOR + ", avec l'assistance de l'IA Claude d'Anthropic"],
+		["Sons", "Bruitages et jingle de [b]Kenney[/b] (www.kenney.nl) : packs Casino Audio, Impact Sounds, Interface Sounds et Music Jingles, domaine public (CC0)."],
 		["Moteur de jeu", "Fait avec [b]Godot Engine[/b] (godotengine.org), sous licence MIT (texte original, en anglais) :\n[font_size=13]%s[/font_size]" % godot],
 		["Jeu en ligne", "[b]Epic Online Services[/b] : connexion anonyme (sans compte), liste des parties et connexions entre joueurs (P2P) par les relais d'Epic.\nEpic, Epic Games, Epic Online Services et leurs logos sont des marques commerciales ou déposées d'Epic Games, Inc. aux États-Unis et ailleurs. Ce jeu n'est ni développé, ni approuvé, ni parrainé par Epic Games.\n\nExtension [b]EOSG[/b] (Epic Online Services pour Godot) de Delano Lourenco, sous licence MIT :\n[font_size=13]%s[/font_size]" % eosg],
 		["Composants de Godot", "Portions of this software are copyright © %s The FreeType Project (www.freetype.org). All rights reserved.\nENet : licence MIT. mbed TLS : licence Apache 2.0. La liste complète est ci-dessous." % ft],

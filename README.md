@@ -33,7 +33,7 @@ Ouverte par erreur dans un navigateur, l'adresse affiche une courte page qui exp
 
 **Son** : petits effets sonores (à toi de jouer, pas des pions, pion mangé, échange, pion rentré, victoire), fabriqués par le jeu sans fichier audio.
 
-**Options** (bouton « Options » à l'accueil, au salon et en partie ; les choix sont retenus) : **langue** (français ou anglais), **son**, **taille des cartes** de la main (petites, moyennes par défaut, ou grandes ; la taille suit aussi la hauteur de l'écran) et plein écran.
+**Options** (bouton « Options » à l'accueil, au salon et en partie ; les choix sont retenus) : **langue** (français ou anglais), **volume du son** (curseur, à 70 % au premier lancement), **taille des cartes** de la main (petites, moyennes par défaut, ou grandes ; la taille suit aussi la hauteur de l'écran) et plein écran.
 
 **Langues** : français et anglais. Chaque joueur choisit la sienne : le journal, les messages de la table et les erreurs de l'hôte s'affichent dans sa langue, et les cartes illustrées aussi (images anglaises dans `godot/assets/cards/en/`). Le dictionnaire `godot/assets/i18n/en.json` donne la traduction de chaque phrase française ; le test `tests/i18n.test.js` vérifie que chaque phrase du jeu y a sa traduction, et qu'il ne garde pas de traduction inutile (`node tests/support/i18n-keys.js` liste celles qui manquent).
 

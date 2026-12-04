@@ -11,7 +11,7 @@ signal pawn_clicked(seat: int, idx: int)
 signal target_clicked(key: String)
 signal hover_changed(pawn_ref: String, target_key: String)
 signal animation_done
-## Effet sonore à jouer pendant l'animation d'un coup : "hop", "home", "capture" ou "swap".
+## Effet sonore à jouer pendant l'animation d'un coup : "hop", "enter", "home", "capture" ou "swap".
 signal sfx(sound_name: String)
 
 const HOLE_R := 13.0
@@ -49,7 +49,13 @@ var _step_t := 0.0
 var _step_started := false
 var _final_pawns: Array = []
 var _final_fresh: Array = []
-var _puffs: Array = []
+var _fx: Array = [] # particules et ondes (pion sorti, mangé, rentré, échangé, confettis) : voir _spawn et _draw_fx
+var _shake := 0.0 # secousse du plateau restante (s), quand un pion est mangé
+var _shake_off := Vector2.ZERO # décalage du plateau pendant la secousse (unités du plateau)
+var _freeze := 0.0 # arrêt sur image restant (s), au moment du choc
+var _pops := {} # Vector2i(place, pion) -> temps écoulé : rebond du pion qui vient de sortir
+var _spin: Array = [] # rotation des pions (pion mangé éjecté en tournoyant)
+var _center_tween: Tween
 var _dash := 0.0
 var _t := 0.0
 var _glow: Texture2D
@@ -73,6 +79,7 @@ func _init() -> void:
 		fresh.append([false, false, false, false])
 		_disp.append([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 		_lift.append([1.0, 1.0, 1.0, 1.0])
+		_spin.append([0.0, 0.0, 0.0, 0.0])
 		for i in D.PAWNS:
 			_order.append(Vector2i(s, i))
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -140,6 +147,12 @@ func _xf() -> Transform2D:
 	return Transform2D(0.0, Vector2(sc, sc), 0.0, off)
 
 
+## Transformation du dessin : celle du plateau, décalée pendant une secousse (pion mangé).
+func _draw_xf() -> Transform2D:
+	var xf := _xf()
+	return xf if _shake_off == Vector2.ZERO else xf.translated(_shake_off * xf.get_scale().x)
+
+
 # ------------------------------------------------------------------ état
 func set_view(v: int) -> void:
 	if v == view:
@@ -156,6 +169,7 @@ func set_pawns(p: Array, f: Array) -> void:
 		for i in D.PAWNS:
 			_disp[s][i] = pos_xy(s, i, int(pawns[s][i]))
 			_lift[s][i] = 1.0
+			_spin[s][i] = 0.0
 	queue_redraw()
 
 
@@ -277,7 +291,9 @@ func play(events: Array, final_pawns: Array, final_fresh: Array) -> bool:
 			var i := int(ev["pawn"][1])
 			var path: Array = ev["path"]
 			if int(ev["from"]) == D.BASE:
-				_steps.append({"tracks": [{"s": s, "i": i, "to": pos_xy(s, i, int(path[-1]))}], "dur": 0.38, "lift": 0.15})
+				# Pion sorti : il bondit de l'enclos et retombe lourdement sur sa case départ.
+				_steps.append({"tracks": [{"s": s, "i": i, "to": pos_xy(s, i, int(path[-1]))}], "dur": 0.42, "lift": 0.45,
+					"end_sfx": "enter", "end_fx": "enter"})
 			else:
 				var prev := pos_xy(s, i, int(ev["from"]))
 				for p in path:
@@ -288,6 +304,9 @@ func play(events: Array, final_pawns: Array, final_fresh: Array) -> bool:
 				# Pion rentré : un petit carillon quand il se pose dans sa maison.
 				if not path.is_empty() and D.is_home(int(path[-1])):
 					_steps[-1]["end_sfx"] = "home"
+					_steps[-1]["end_fx"] = "home"
+					# Les quatre pions de ce joueur sont rentrés : grande gerbe.
+					_steps[-1]["full"] = s < final_pawns.size() and (final_pawns[s] as Array).all(func(q): return D.is_home(int(q)))
 			var tracks := []
 			while k + 1 < events.size() and str(events[k + 1].get("type", "")) == "capture":
 				k += 1
@@ -296,18 +315,18 @@ func play(events: Array, final_pawns: Array, final_fresh: Array) -> bool:
 				var ci := int(c["pawn"][1])
 				tracks.append({"s": cs, "i": ci, "to": base_xy(cs, ci)})
 			if not tracks.is_empty():
-				_steps.append({"tracks": tracks, "dur": 0.44, "lift": 0.15, "puff": true, "sfx": "capture"})
+				_steps.append({"tracks": tracks, "dur": 0.56, "lift": 0.35, "impact": true, "sfx": "capture"})
 		elif t == "capture":
 			var cs2 := int(ev["pawn"][0])
 			var ci2 := int(ev["pawn"][1])
-			_steps.append({"tracks": [{"s": cs2, "i": ci2, "to": base_xy(cs2, ci2)}], "dur": 0.44, "lift": 0.15})
+			_steps.append({"tracks": [{"s": cs2, "i": ci2, "to": base_xy(cs2, ci2)}], "dur": 0.56, "lift": 0.35, "impact": true})
 		elif t == "swap":
 			var a: Array = ev["a"]
 			var b: Array = ev["b"]
 			_steps.append({"tracks": [
 				{"s": int(a[0]), "i": int(a[1]), "to": pos_xy(int(a[0]), int(a[1]), int(ev["bFrom"]))},
 				{"s": int(b[0]), "i": int(b[1]), "to": pos_xy(int(b[0]), int(b[1]), int(ev["aFrom"]))},
-			], "dur": 0.54, "lift": 0.15, "sfx": "swap"})
+			], "dur": 0.54, "lift": 0.15, "sfx": "swap", "trail": true})
 		k += 1
 	if _steps.is_empty():
 		set_pawns(final_pawns, final_fresh)
@@ -321,7 +340,11 @@ func finish_animation() -> void:
 	if _steps.is_empty():
 		return
 	_steps.clear()
-	_puffs.clear()
+	_fx.clear()
+	_pops.clear()
+	_shake = 0.0
+	_shake_off = Vector2.ZERO
+	_freeze = 0.0
 	_step_started = false
 	set_pawns(_final_pawns, _final_fresh)
 	animation_done.emit()
@@ -335,7 +358,11 @@ func _raise(s: int, i: int) -> void:
 
 func _process(delta: float) -> void:
 	var redraw := false
-	if not _steps.is_empty():
+	if _freeze > 0.0:
+		# Arrêt sur image au moment du choc : le coup « porte ».
+		_freeze -= delta
+		redraw = true
+	elif not _steps.is_empty():
 		var st: Dictionary = _steps[0]
 		if not _step_started:
 			_step_started = true
@@ -344,35 +371,64 @@ func _process(delta: float) -> void:
 			for tr in st["tracks"]:
 				from.append(_disp[tr["s"]][tr["i"]])
 				_raise(tr["s"], tr["i"])
-				if st.get("puff", false):
-					_puffs.append({"p": _disp[tr["s"]][tr["i"]], "t": 0.0})
 			st["from"] = from
 			if st.has("sfx"):
 				sfx.emit(str(st["sfx"]))
+			if st.get("impact", false):
+				_impact(st)
 		_step_t += delta
 		var u := clampf(_step_t / float(st["dur"]), 0.0, 1.0)
 		var e := u * u * 2.0 if u < 0.5 else 1.0 - pow(-2.0 * u + 2.0, 2.0) / 2.0
 		var n := 0
+		var impact: bool = st.get("impact", false)
 		for tr in st["tracks"]:
 			var f: Vector2 = st["from"][n]
-			_disp[tr["s"]][tr["i"]] = f.lerp(tr["to"], e)
+			var at := f.lerp(tr["to"], e)
+			if impact:
+				# Pion mangé : éjecté en cloche vers son enclos, en tournoyant.
+				at.y -= sin(PI * u) * clampf(f.distance_to(tr["to"]) * 0.35, 40.0, 140.0)
+				_spin[tr["s"]][tr["i"]] = e * TAU * 2.0
+			_disp[tr["s"]][tr["i"]] = at
 			_lift[tr["s"]][tr["i"]] = 1.0 + sin(PI * u) * float(st["lift"])
+			if st.get("trail", false):
+				_spawn("dot", at, Vector2.ZERO, D.SEAT_LIGHT[tr["s"]], 0.3, 7.0)
 			n += 1
 		if u >= 1.0:
 			for tr in st["tracks"]:
 				_lift[tr["s"]][tr["i"]] = 1.0
+				_spin[tr["s"]][tr["i"]] = 0.0
 			if st.has("end_sfx"):
 				sfx.emit(str(st["end_sfx"]))
+			if st.has("end_fx"):
+				var last: Dictionary = st["tracks"][-1]
+				_landing(str(st["end_fx"]), int(last["s"]), int(last["i"]), last["to"], st.get("full", false))
 			_steps.pop_front()
 			_step_started = false
 			if _steps.is_empty():
 				set_pawns(_final_pawns, _final_fresh)
 				animation_done.emit()
 		redraw = true
-	if not _puffs.is_empty():
-		for p in _puffs:
-			p["t"] = float(p["t"]) + delta
-		_puffs = _puffs.filter(func(p): return float(p["t"]) < 0.35)
+	if _shake > 0.0:
+		# Le plateau tremble de moins en moins.
+		_shake = maxf(0.0, _shake - delta)
+		_shake_off = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * SHAKE_PX * (_shake / SHAKE_TIME)
+		redraw = true
+	if not _pops.is_empty():
+		for k in _pops.keys():
+			_pops[k] = float(_pops[k]) + delta
+			if float(_pops[k]) > POP_TIME:
+				_pops.erase(k)
+		redraw = true
+	if not _fx.is_empty():
+		for p in _fx:
+			p["a"] = float(p["a"]) + delta
+			var v: Vector2 = p["v"]
+			v.y += float(p["g"]) * delta
+			v *= maxf(0.0, 1.0 - float(p["drag"]) * delta)
+			p["v"] = v
+			p["p"] = (p["p"] as Vector2) + v * delta
+			p["rot"] = float(p["rot"]) + float(p["spin"]) * delta
+		_fx = _fx.filter(func(p): return float(p["a"]) < float(p["l"]))
 		redraw = true
 	if not (marks.get("movable", {}) as Dictionary).is_empty() or not (marks.get("hint", {}) as Dictionary).is_empty() 			or not (marks.get("targets", []) as Array).is_empty() or not (marks.get("swap_targets", {}) as Dictionary).is_empty():
 		_dash = fmod(_dash + delta * 1.6, TAU)
@@ -380,6 +436,113 @@ func _process(delta: float) -> void:
 		redraw = true
 	if redraw:
 		queue_redraw()
+
+
+# ------------------------------------------------------------------ effets
+const POP_TIME := 0.3 # rebond d'un pion qui vient de sortir (s)
+const SHAKE_TIME := 0.3 # secousse quand un pion est mangé (s)
+const SHAKE_PX := 7.0 # amplitude de la secousse (unités du plateau, 1000 de côté)
+
+
+## Ajoute une particule (coordonnées du plateau). kind : "dot" (point qui s'éteint), "spark" (trait),
+## "ring" (onde : rayon r → r1), "confetti" (petit rectangle qui tournoie).
+func _spawn(kind: String, p: Vector2, v: Vector2, col: Color, life: float, r: float, extra := {}) -> void:
+	var fx := {"k": kind, "p": p, "v": v, "c": col, "l": life, "r": r, "a": 0.0, "g": 0.0, "drag": 0.0, "rot": 0.0, "spin": 0.0, "r1": r, "w": 4.0}
+	fx.merge(extra, true)
+	_fx.append(fx)
+
+
+## Gerbe de n particules autour de p, vitesses entre v0 et v1, vers le haut si up.
+func _burst(kind: String, p: Vector2, n: int, cols: Array, v0: float, v1: float, life: float, r: float, extra := {}, up := false) -> void:
+	for k in n:
+		var ang := randf_range(-PI * 0.95, -PI * 0.05) if up else randf() * TAU
+		var v := Vector2.from_angle(ang) * randf_range(v0, v1)
+		_spawn(kind, p + Vector2.from_angle(ang) * PAWN_R * 0.6, v, cols[k % cols.size()], life * randf_range(0.75, 1.15), r * randf_range(0.7, 1.2), extra)
+
+
+## Pion mangé : choc (arrêt sur image, secousse), éclats aux couleurs du pion mangé.
+func _impact(st: Dictionary) -> void:
+	_freeze = 0.07
+	_shake = SHAKE_TIME
+	var n := 0
+	for tr in st["tracks"]:
+		var at: Vector2 = st["from"][n]
+		var s := int(tr["s"])
+		_spawn("ring", at, Vector2.ZERO, Color(1, 0.35, 0.3), 0.42, PAWN_R, {"r1": PAWN_R + 52.0, "w": 7.0})
+		_spawn("ring", at, Vector2.ZERO, Color(1, 1, 1, 0.9), 0.25, PAWN_R, {"r1": PAWN_R + 30.0, "w": 4.0})
+		_burst("dot", at, 14, [D.SEAT_MAIN[s], D.SEAT_DARK[s], D.SEAT_LIGHT[s]], 220.0, 480.0, 0.55, 6.0, {"g": 900.0, "drag": 2.0})
+		_burst("spark", at, 8, [Color(1, 0.95, 0.8)], 300.0, 560.0, 0.3, 3.0, {"drag": 4.0})
+		n += 1
+
+
+## Effet à l'arrivée d'un pion : "enter" (sorti de l'enclos), "home" (rentré à la maison).
+func _landing(kind: String, s: int, i: int, at: Vector2, full: bool) -> void:
+	if kind == "enter":
+		_pops[Vector2i(s, i)] = 0.0
+		_spawn("ring", at, Vector2.ZERO, D.SEAT_MAIN[s], 0.45, PAWN_R, {"r1": PAWN_R + 42.0, "w": 6.0})
+		_burst("dot", at, 14, [D.SEAT_LIGHT[s], Color("#c99a5b"), Color("#e8c890")], 110.0, 260.0, 0.55, 7.0, {"drag": 5.0})
+	elif kind == "home":
+		var gold := [D.GOLD_LIGHT, D.GOLD, Color(1, 1, 1), D.SEAT_LIGHT[s]]
+		_spawn("ring", at, Vector2.ZERO, D.GOLD_LIGHT, 0.5, PAWN_R, {"r1": PAWN_R + 36.0, "w": 5.0})
+		_burst("spark", at, 12, gold, 140.0, 300.0, 0.6, 3.0, {"drag": 3.0, "g": 200.0}, true)
+		if full:
+			_spawn("ring", at, Vector2.ZERO, D.GOLD, 0.8, PAWN_R, {"r1": PAWN_R + 120.0, "w": 8.0})
+			_burst("spark", at, 30, gold, 200.0, 520.0, 0.9, 3.5, {"drag": 2.5, "g": 300.0})
+			_burst("dot", at, 16, gold, 120.0, 360.0, 0.9, 5.0, {"drag": 2.5, "g": 400.0})
+
+
+## Victoire : pluie de confettis aux couleurs données (celles de l'équipe gagnante) et gerbe dorée au centre.
+func celebrate(colors: Array) -> void:
+	var cols := colors.duplicate()
+	cols.append(D.GOLD_LIGHT)
+	cols.append(Color(1, 1, 1))
+	for k in 150:
+		var p := Vector2(randf_range(-20.0, 1020.0), randf_range(-150.0, -10.0))
+		_spawn("confetti", p, Vector2(randf_range(-70.0, 70.0), randf_range(120.0, 300.0)), cols[k % cols.size()], randf_range(2.8, 3.8),
+			randf_range(6.0, 10.0), {"g": 160.0, "drag": 0.6, "rot": randf() * TAU, "spin": randf_range(-9.0, 9.0)})
+	var mid := Vector2(500, 500)
+	_spawn("ring", mid, Vector2.ZERO, D.GOLD_LIGHT, 0.9, 30.0, {"r1": 260.0, "w": 10.0})
+	_burst("spark", mid, 40, [D.GOLD_LIGHT, D.GOLD, Color(1, 1, 1)], 250.0, 650.0, 1.0, 4.0, {"drag": 2.0, "g": 250.0})
+	queue_redraw()
+
+
+## Carte jouée : elle se pose au centre du plateau avec un petit rebond.
+func pop_center() -> void:
+	if not _center_card.visible:
+		return
+	if _center_tween != null:
+		_center_tween.kill()
+	_center_card.pivot_offset = _center_card.size * 0.5
+	_center_card.scale = Vector2(1.45, 1.45)
+	_center_card.modulate.a = 0.0
+	_center_tween = create_tween()
+	_center_tween.tween_property(_center_card, "modulate:a", 1.0, 0.1)
+	_center_tween.parallel().tween_property(_center_card, "scale", Vector2.ONE, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_center_tween.tween_callback(_center_card.queue_redraw) # image de nouveau calée sur les pixels
+	_spawn("ring", Vector2(500, 500), Vector2.ZERO, Color(1, 1, 1, 0.6), 0.35, 60.0, {"r1": 110.0, "w": 4.0})
+
+
+func _draw_fx() -> void:
+	for p in _fx:
+		var a := float(p["a"]) / float(p["l"])
+		var col: Color = p["c"]
+		var at: Vector2 = p["p"]
+		match str(p["k"]):
+			"ring":
+				var e := 1.0 - pow(1.0 - a, 3.0)
+				draw_arc(at, lerpf(float(p["r"]), float(p["r1"]), e), 0.0, TAU, 40, Color(col, col.a * (1.0 - a)), float(p["w"]) * (1.0 - a * 0.6), true)
+			"dot":
+				draw_circle(at, maxf(0.5, float(p["r"]) * (1.0 - a * 0.7)), Color(col, col.a * (1.0 - a)), true, -1.0, true)
+			"spark":
+				var v: Vector2 = p["v"]
+				draw_line(at, at - v * 0.045, Color(col, col.a * (1.0 - a)), float(p["r"]) * (1.0 - a * 0.5), true)
+			"confetti":
+				var w := float(p["r"])
+				var h := w * 0.55 * absf(cos(float(p["rot"]) * 0.7)) + 1.0 # il tourne aussi sur lui-même
+				var x := Vector2.from_angle(float(p["rot"]))
+				var y := Vector2(-x.y, x.x)
+				var fade := clampf((1.0 - a) * 5.0, 0.0, 1.0)
+				draw_colored_polygon(PackedVector2Array([at - x * w - y * h, at + x * w - y * h, at + x * w + y * h, at - x * w + y * h]), Color(col, fade))
 
 
 # ------------------------------------------------------------------ souris
@@ -515,6 +678,10 @@ func _sb(bg: Color, radius: float, border := Color(0, 0, 0, 0), bw := 0) -> Styl
 	sb.bg_color = bg
 	sb.set_corner_radius_all(int(radius))
 	sb.anti_aliasing = true
+	# Bords adoucis sur environ un pixel d'écran, et coins bien ronds même en grand : dessiné à l'échelle du
+	# plateau, l'adoucissement par défaut (une unité du plateau) ne fait qu'un demi-pixel en fenêtre (escalier).
+	sb.anti_aliasing_size = clampf(1.0 / maxf(_xf().get_scale().x, 0.01), 0.5, 4.0)
+	sb.corner_detail = 24
 	if bw > 0:
 		sb.set_border_width_all(bw)
 		sb.border_color = border
@@ -524,7 +691,7 @@ func _sb(bg: Color, radius: float, border := Color(0, 0, 0, 0), bw := 0) -> Styl
 ## Texte du plateau (centré sur un point du plateau). Il est dessiné à sa vraie taille à l'écran, calé sur
 ## les pixels : dessiné dans l'échelle du plateau, il serait rendu à une taille puis rétréci, donc flou.
 func _text(font: Font, center: Vector2, text: String, fs: int, col: Color, outline := false) -> void:
-	var xf := _xf()
+	var xf := _draw_xf()
 	var k := xf.x.x
 	var sfs := maxi(1, roundi(fs * k))
 	var c := xf * center
@@ -548,7 +715,7 @@ func _ring(c: Vector2, r: float, col: Color, width: float, dashed: bool) -> void
 
 func _draw() -> void:
 	var font := get_theme_default_font()
-	draw_set_transform_matrix(_xf())
+	draw_set_transform_matrix(_draw_xf())
 
 	# Planche de bois
 	draw_style_box(_sb(Color("#e0bb82"), 30), Rect2(2, 2, 996, 996))
@@ -712,11 +879,17 @@ func _draw() -> void:
 		elif mov:
 			_ring(c, PAWN_R + 7.0, Color("#fff4b0"), 4.5, true)
 		var rad := PAWN_R * k3 * (1.0 + 0.07 * bob)
+		var pop_t: float = _pops.get(Vector2i(s3, i3), -1.0)
+		if pop_t >= 0.0:
+			# Pion qui vient de sortir : il s'écrase puis rebondit en se posant.
+			var w := pop_t / POP_TIME
+			rad *= 1.0 + 0.28 * sin(PI * minf(w * 1.6, 1.0)) * (1.0 - w)
+		var spin: float = _spin[s3][i3]
 		draw_circle(c, rad, Color(D.SEAT_DARK[s3], f), true, -1.0, true)
 		draw_circle(c, rad - 2.5, Color(D.SEAT_MAIN[s3], f), true, -1.0, true)
-		draw_circle(c + Vector2(-3, -3) * k3, rad * 0.55, Color(D.SEAT_LIGHT[s3], 0.55 * f), true, -1.0, true)
+		draw_circle(c + Vector2(-3, -3).rotated(spin) * k3, rad * 0.55, Color(D.SEAT_LIGHT[s3], 0.55 * f), true, -1.0, true)
 		draw_arc(c, rad - 6.0, 0.0, TAU, 24, Color(1, 1, 1, 0.25 * f), 2.0, true)
-		draw_circle(c + Vector2(-5, -6) * k3, 4.0 * k3, Color(1, 1, 1, 0.7 * f), true, -1.0, true)
+		draw_circle(c + Vector2(-5, -6).rotated(spin) * k3, 4.0 * k3, Color(1, 1, 1, 0.7 * f), true, -1.0, true)
 		if bool(fresh[s3][i3]) and _steps.is_empty():
 			_draw_shield(c + Vector2(15, -15), s3, f)
 		if caps.has(r3):
@@ -740,10 +913,8 @@ func _draw() -> void:
 		if str(t.get("label", "")) != "":
 			_text_outline(font, tp, str(t["label"]), 22, Color.WHITE)
 
-	# Bouffées (pions mangés)
-	for p in _puffs:
-		var a := float(p["t"]) / 0.35
-		draw_arc(p["p"], PAWN_R + 26.0 * a, 0.0, TAU, 32, Color(1, 0.35, 0.35, 1.0 - a), 5.0, true)
+	# Effets : ondes, éclats, étincelles, confettis
+	_draw_fx()
 
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 

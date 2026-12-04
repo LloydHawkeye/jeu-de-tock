@@ -1,4 +1,4 @@
-## Pendant un export, intègre au jeu exporté les images des cartes et les traductions (dossier assets/ du projet,
+## Pendant un export, intègre au jeu exporté les images des cartes, les sons et les traductions (dossier assets/ du projet,
 ## ignoré par l'éditeur grâce à son fichier .gdignore : les images restent telles quelles, sans import), sous
 ## res://assets/. Copie aussi les textes légaux (dossier itch/ du dépôt) sous res://legal/, affichés par les crédits.
 @tool
@@ -24,7 +24,7 @@ func _export_begin(_features: PackedStringArray, _is_debug: bool, _path: String,
 	if not FileAccess.file_exists(src.path_join("i18n/en.json")) or not DirAccess.dir_exists_absolute(src.path_join("cards")):
 		push_error("Images des cartes ou traductions introuvables (%s) : le jeu exporté en sera privé." % src)
 		return
-	print("Images des cartes et traductions intégrées au jeu exporté : %d fichiers (%s)" % [n, src])
+	print("Images des cartes, sons et traductions intégrés au jeu exporté : %d fichiers (%s)" % [n, src])
 
 
 func _add_dir(root: String, rel: String) -> int:

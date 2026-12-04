@@ -18,7 +18,13 @@ var drawn := false # piochée avec un joker
 var compact := false
 var outline_color := Color(0, 0, 0, 0)
 var badge_text := ""
+## Décalage vers le bas, en hauteurs de carte (carte qui arrive dans la main à la donne).
+var slide := 0.0:
+	set(v):
+		slide = v
+		queue_redraw()
 var _hover := false
+var _shown: Texture2D # image réduite affichée (voir _draw_image)
 
 const BASE_SIZE := Vector2(96, 134) # taille d'une carte de la main à ×1
 
@@ -82,6 +88,7 @@ func _draw() -> void:
 		lift = -7.0 * u
 	elif given:
 		lift = 8.0 * u
+	lift += roundf(slide * h)
 	var rect := Rect2(0, lift, w, h)
 	var radius := w * 0.09
 	if outline_color.a > 0.0:
@@ -127,12 +134,18 @@ func _draw() -> void:
 func _draw_image(rect: Rect2) -> void:
 	var xf := get_viewport().get_final_transform() * get_global_transform_with_canvas()
 	var k := xf.get_scale()
-	if not is_zero_approx(xf.x.y) or not is_zero_approx(xf.y.x) or k.x <= 0.0 or k.y <= 0.0:
-		draw_texture_rect(texture, rect, false) # carte tournée : pas de calage sur les pixels possible
+	# Carte tournée, ou qui grandit ou rétrécit (carte posée au centre du plateau) : pas de calage sur les pixels.
+	# Une image réduite pour chaque taille de l'animation remplirait le cache pour rien.
+	if not is_zero_approx(xf.x.y) or not is_zero_approx(xf.y.x) or k.x <= 0.0 or k.y <= 0.0 or scale != Vector2.ONE:
+		_shown = null
+		draw_texture_rect(texture, rect, false)
 		return
 	var px := Vector2i((rect.size * k).round()).maxi(1)
 	var pos := xf.affine_inverse() * (xf * rect.position).round()
-	draw_texture_rect(_fitted_texture(px), Rect2(pos, Vector2(px) / k), false)
+	# La carte garde son image : si le cache est vidé, elle ne doit pas être libérée tant qu'elle est affichée
+	# (la carte deviendrait blanche).
+	_shown = _fitted_texture(px)
+	draw_texture_rect(_shown, Rect2(pos, Vector2(px) / k), false)
 
 
 func _fitted_texture(px: Vector2i) -> Texture2D:

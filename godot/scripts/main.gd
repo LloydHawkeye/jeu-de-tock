@@ -68,6 +68,14 @@ var hover_pawn := ""
 var hover_target := ""
 var busy := false
 var sent_exchange_deal := -1
+var deal_anim := -1 # donne dont les cartes doivent encore arriver une à une dans la main
+var deal_times: Array = [] # instants (s) où mes cartes arrivent dans la main, une à une
+const DEAL_FIRST := 0.3 # première carte dans la main, après le paquet battu (s)
+const DEAL_GAP := 0.11 # d'une carte à la suivante (s)
+var deal_t0 := 0 # début de cette distribution (ms)
+var recv_card := "" # carte donnée par le partenaire, qui doit encore arriver dans la main
+var recv_t0 := 0 # fin de l'échange des cartes (ms)
+const RECV_AT := 0.3 # la carte reçue arrive après le départ de la carte donnée (s)
 var sent_act_version := -1
 var sent_at := 0 # dernier coup (ou carte donnée) envoyé ; sans réponse au bout de RESEND_MS, on redemande l'état
 var last_code := "" # dernière partie en ligne rejointe (« Reprendre la partie »), et l'identifiant qu'on y avait
@@ -111,7 +119,7 @@ var online_busy := false # recherche ou création d'une partie en ligne en cours
 var online_info := "" # ce qui est en cours (« Recherche de la partie… »)
 var online_ad_pending := false # partie en ligne demandée : l'annoncer dès que son code est connu
 var fullscreen := false
-var sound_on := true
+var volume := 70 # volume des sons (%), 70 au premier lancement ; 0 : coupé
 var lang := "" # langue de l'interface ("fr", "en") ; vide : celle du système
 var rules_panel: PanelContainer
 var rules_title: Label
@@ -119,7 +127,9 @@ var rules_scroll: ScrollContainer
 var rules_body: VBoxContainer
 var options_overlay: Control
 var opt_lang: OptionButton
-var opt_sound: CheckButton
+var opt_volume: HSlider
+var opt_volume_text: Label
+var volume_preview_ms := 0 # dernier son d'essai du réglage du volume
 var opt_cards: OptionButton
 var opt_full: CheckButton
 var card_size := 1 # taille des cartes de la main : indice dans CARD_SIZES
@@ -159,6 +169,7 @@ var tour_done := {}
 var tour_busy := false
 var started_game := false
 var finishing := false
+var finish_pending := false # dernier coup du test joué : fin dans 2 s (une seule attente, voir _autotest_step)
 
 # --- noeuds
 var screens := {}
@@ -265,7 +276,7 @@ func _ready() -> void:
 	_fit_scale()
 	theme = _make_theme()
 	sound = SoundFx.new()
-	sound.enabled = sound_on
+	sound.volume = volume / 100.0
 	add_child(sound)
 	_build_ui()
 	Net.connected.connect(_on_connected)
@@ -335,6 +346,7 @@ func _ready() -> void:
 	_render_conn()
 	if autotest:
 		print("[autotest] serveur : ", Net.url)
+		print("[autotest] sons : %d fichier(s) chargé(s)" % sound.loaded_files)
 
 
 ## Netteté : l'interface (prévue pour 1280×800) n'est agrandie que par des facteurs entiers, ×1 en 1080p,
@@ -495,15 +507,17 @@ func _fill_table_rules() -> void:
 	_place_table_rules()
 
 
-## Le rappel se place à gauche du plateau dessiné (un carré centré), seulement s'il y tient.
+## Le rappel se place contre le bord gauche de l'écran, dans l'espace libre à gauche du plateau dessiné (un carré
+## centré), seulement s'il y tient.
 func _place_table_rules() -> void:
 	if table_rules == null:
 		return
-	var free: float = (board.size.x - minf(board.size.x, board.size.y)) / 2.0
-	var w := minf(free - 20.0, 250.0)
+	var left: float = board.global_position.x # du bord de l'écran au bord gauche du contrôle du plateau
+	var free: float = left + (board.size.x - minf(board.size.x, board.size.y)) / 2.0
+	var w := minf(free - 24.0, 250.0)
 	table_rules.visible = w >= 170.0
 	if table_rules.visible:
-		table_rules.position = Vector2(maxf(4.0, free - w - 12.0), 8.0)
+		table_rules.position = Vector2(12.0 - left, 8.0)
 		table_rules.size = Vector2(w, 0)
 		table_rules.custom_minimum_size = Vector2(w, 0)
 
@@ -621,7 +635,8 @@ func _load_config() -> void:
 			server_url = DEFAULT_SERVER
 		local_open = bool(cfg.get_value("tock", "local_open", false))
 		fullscreen = bool(cfg.get_value("tock", "fullscreen", false))
-		sound_on = bool(cfg.get_value("tock", "sound", true))
+		# Avant la 1.4 : son activé ou coupé. Coupé, il le reste (volume 0) ; sinon, réglage par défaut.
+		volume = clampi(int(cfg.get_value("tock", "volume", 70 if bool(cfg.get_value("tock", "sound", true)) else 0)), 0, 100)
 		lang = str(cfg.get_value("tock", "lang", ""))
 		last_code = str(cfg.get_value("tock", "last_code", ""))
 		last_id = str(cfg.get_value("tock", "last_id", ""))
@@ -678,7 +693,8 @@ func _save_config() -> void:
 	cfg.set_value("tock", "server", server_url)
 	cfg.set_value("tock", "local_open", local_open)
 	cfg.set_value("tock", "fullscreen", fullscreen)
-	cfg.set_value("tock", "sound", sound_on)
+	cfg.set_value("tock", "volume", volume)
+	cfg.set_value("tock", "sound", volume > 0) # pour une version plus ancienne du jeu
 	cfg.set_value("tock", "lang", lang)
 	cfg.set_value("tock", "card_size", card_size)
 	cfg.set_value("tock", "last_code", last_code)
@@ -1155,11 +1171,12 @@ func _set_local_open(on: bool, by_user := true) -> void:
 	_render_conn()
 
 
-## Son, langue, taille des cartes et plein écran se règlent dans les options (_build_options_overlay).
-func _toggle_sound() -> void:
-	sound_on = not sound_on
-	sound.enabled = sound_on
-	_save_config()
+## Volume, langue, taille des cartes et plein écran se règlent dans les options (_build_options_overlay).
+func _set_volume(v: int) -> void:
+	volume = clampi(v, 0, 100)
+	sound.volume = volume / 100.0
+	if opt_volume_text != null:
+		opt_volume_text.text = "%d %%" % volume
 
 
 func _build_lobby() -> Control:
@@ -1419,7 +1436,10 @@ func _build_game() -> Control:
 	table_rules_text.add_theme_constant_override("line_separation", 4)
 	trv.add_child(table_rules_text)
 	board.add_child(table_rules)
-	board.resized.connect(_place_table_rules)
+	board.item_rect_changed.connect(_place_table_rules)
+	# Le texte se replie à la largeur du cadre : sa hauteur diminue alors, et le cadre (posé librement, hors
+	# conteneur) ne rétrécit pas de lui-même. Sans cela, il restait étiré jusqu'en bas de l'écran.
+	table_rules.minimum_size_changed.connect(func(): table_rules.reset_size())
 	var side_box := VBoxContainer.new()
 	side_box.custom_minimum_size = Vector2(300, 0)
 	game_side = side_box
@@ -1692,11 +1712,29 @@ func _build_options_overlay() -> void:
 	opt_lang.item_selected.connect(func(idx): _apply_lang(L.LANGS.keys()[idx]))
 	grid.add_child(opt_lang)
 	grid.add_child(_label("Son", 16))
-	opt_sound = CheckButton.new()
-	opt_sound.toggled.connect(func(on):
-		if on != sound_on:
-			_toggle_sound())
-	grid.add_child(opt_sound)
+	# Volume : un petit son d'essai pendant le réglage, pour l'entendre ; enregistré à chaque changement.
+	var vol_row := HBoxContainer.new()
+	vol_row.add_theme_constant_override("separation", 10)
+	opt_volume = HSlider.new()
+	opt_volume.min_value = 0
+	opt_volume.max_value = 100
+	opt_volume.step = 5
+	opt_volume.custom_minimum_size = Vector2(170, 0)
+	opt_volume.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opt_volume.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	opt_volume.value_changed.connect(func(v: float):
+		_set_volume(roundi(v))
+		_save_config()
+		if Time.get_ticks_msec() - volume_preview_ms > 150:
+			volume_preview_ms = Time.get_ticks_msec()
+			sound.play("card"))
+	vol_row.add_child(opt_volume)
+	opt_volume_text = _label("", 16)
+	opt_volume_text.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	opt_volume_text.custom_minimum_size = Vector2(52, 0)
+	opt_volume_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	vol_row.add_child(opt_volume_text)
+	grid.add_child(vol_row)
 	grid.add_child(_label("Taille des cartes de la main", 16))
 	opt_cards = OptionButton.new()
 	for c in CARD_SIZES:
@@ -1717,7 +1755,8 @@ func _build_options_overlay() -> void:
 
 func _show_options() -> void:
 	opt_lang.select(maxi(0, L.LANGS.keys().find(L.lang)))
-	opt_sound.set_pressed_no_signal(sound_on)
+	opt_volume.set_value_no_signal(volume)
+	_set_volume(volume)
 	opt_cards.select(card_size)
 	opt_full.set_pressed_no_signal(fullscreen)
 	options_overlay.visible = true
@@ -2104,6 +2143,11 @@ func _process_queue() -> void:
 			if animate:
 				busy = true
 				board.set_marks({})
+				# Carte jouée (ou défaussée) : on l'entend se poser, puis le pion bouge.
+				if _card_played(prev, g):
+					sound.play("card")
+					_update_center(g)
+					board.pop_center()
 				if board.play(events, g["pawns"], g["fresh"]):
 					await board.animation_done
 			else:
@@ -2176,11 +2220,25 @@ func _after_state(prev: Dictionary) -> void:
 		var title := _t("Première donne") if deal == 1 else (_t("Paquet rebattu") if fresh_deck else _t("Nouvelle donne"))
 		var first := _starter()
 		board.show_banner(title, _t("{0} cartes · tu commences", [n]) if first == seat else _t("{0} cartes · {1} commence", [n, _seat_name(first)]))
+		# On bat les cartes, puis elles arrivent une à une dans la main (_render_hand).
+		sound.play("shuffle")
+		deal_times = []
+		for k in n:
+			deal_times.append(DEAL_FIRST + DEAL_GAP * k)
+		deal_t0 = Time.get_ticks_msec()
+		deal_anim = deal
 		if tour_dir != "" and not tour_done.has("4a-nouvelle-donne"):
 			_tour_later("4a-nouvelle-donne", 0.5)
 	var got := ""
 	if not prev.is_empty() and prev.get("phase") == "exchange" and game.get("phase") == "play" and me.get("received") != null:
 		got = _t("{0} t'a donné : {1}", [_seat_name(D.partner_of(seat)), D.card_name(str(me["received"]))])
+		# Échange fait : ma carte part vers le partenaire, puis la sienne arrive dans la main (_receive_in).
+		_send_off()
+		recv_card = str(me["received"])
+		recv_t0 = Time.get_ticks_msec()
+		if tour_dir != "" and not tour_done.has("4b-carte-donnee"):
+			_tour_later("4b-carte-donnee", 0.12)
+			_tour_later("4c-carte-recue", 0.4)
 	if my_turn_now and not my_turn_before:
 		board.show_banner(_t("À toi de jouer !"), got)
 		sound.play("turn")
@@ -2196,6 +2254,8 @@ func _after_state(prev: Dictionary) -> void:
 				sound.play("turn")
 	if game.get("phase") == "over" and not prev.is_empty() and prev.get("phase") != "over":
 		sound.play("win")
+		var team := _int(game.get("winner"))
+		board.celebrate([D.SEAT_MAIN[team], D.SEAT_MAIN[team + 2]] if team >= 0 and team < 2 else [D.GOLD])
 
 
 # ============================================================================ utilitaires
@@ -2767,6 +2827,7 @@ func _give_card(card: String) -> void:
 		return
 	sent_exchange_deal = _int(game.get("dealNo"))
 	sent_at = Time.get_ticks_msec()
+	sound.play("slide")
 	sel_card = ""
 	_render_game()
 
@@ -3168,18 +3229,32 @@ func _render_game() -> void:
 			sub = _t("commence")
 		subs.append(sub)
 	board.set_info(names, subs, _int(game.get("turn")) if game.get("phase") == "play" else -1)
-	var lp = game.get("lastPlay")
-	var sv = game.get("seven")
-	if lp is Dictionary:
-		board.set_center(str(lp["card"]), int(lp["seat"]), int(sv["remaining"]) if sv is Dictionary else 0, _texture_for(str(lp["card"])))
-	else:
-		board.set_center("", -1, 0, null)
+	_update_center(game)
 	_render_players()
 	_render_log()
 	_render_hand()
 	_render_prompt()
 	_render_marks()
 	_render_win()
+
+
+## Carte jouée en dernier, au centre du plateau.
+func _update_center(g: Dictionary) -> void:
+	var lp = g.get("lastPlay")
+	var sv = g.get("seven")
+	if lp is Dictionary:
+		board.set_center(str(lp["card"]), int(lp["seat"]), int(sv["remaining"]) if sv is Dictionary else 0, _texture_for(str(lp["card"])))
+	else:
+		board.set_center("", -1, 0, null)
+
+
+## Une carte vient d'être jouée (nouvelle carte au centre) ou défaussée entre l'état d'avant et celui-ci.
+## Les pas suivants d'un 7 gardent la même carte au centre : elle ne se repose pas à chaque pion.
+static func _card_played(prev: Dictionary, g: Dictionary) -> bool:
+	var lp = g.get("lastPlay")
+	if lp is Dictionary and str(lp) != str(prev.get("lastPlay")):
+		return true
+	return (g.get("events", []) as Array).any(func(ev): return ev is Dictionary and ev.get("type") == "discard")
 
 
 func _render_players() -> void:
@@ -3363,6 +3438,79 @@ func _render_hand() -> void:
 		cv.pressed.connect(_on_card_clicked)
 		cv.hovered.connect(_on_card_hover)
 		hand_box.add_child(cv)
+	if deal_anim == _int(game.get("dealNo")) and game.get("phase") == "exchange":
+		_deal_in()
+	if recv_card != "":
+		_receive_in()
+
+
+## Nouvelle donne : les cartes de la main arrivent une à une (deal_times) ; elles glissent du haut en apparaissant.
+## Si la main est refaite pendant la distribution (carte choisie…), les cartes pas encore arrivées restent cachées
+## jusqu'à leur tour.
+func _deal_in() -> void:
+	var elapsed := (Time.get_ticks_msec() - deal_t0) / 1000.0
+	if deal_times.is_empty() or elapsed > float(deal_times[-1]) + 0.3:
+		deal_anim = -1 # distribution terminée
+		return
+	var k := 0
+	for cv in hand_box.get_children():
+		if not cv is CardView:
+			continue
+		var at: float = (float(deal_times[k]) if k < deal_times.size() else float(deal_times[-1])) - elapsed
+		k += 1
+		if at <= 0.0:
+			continue # déjà arrivée
+		cv.modulate.a = 0.0
+		cv.slide = -0.35
+		var tw := cv.create_tween()
+		tw.tween_interval(maxf(0.0, at - 0.06))
+		tw.tween_callback(Callable(sound, "play").bind("deal"))
+		tw.tween_property(cv, "modulate:a", 1.0, 0.1)
+		tw.parallel().tween_property(cv, "slide", 0.0, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## Échange des cartes terminé : la carte que j'ai donnée quitte la main vers le haut (vers le partenaire) en
+## s'effaçant. La main affichée est encore l'ancienne (la carte n'y est pas forcément marquée « donnée » : le
+## partenaire avait peut-être déjà donné la sienne) ; refaite juste après, sans elle : c'est une copie qui s'en va.
+func _send_off() -> void:
+	var hand: Array = me.get("hand", [])
+	for cv in hand_box.get_children():
+		if not (cv is CardView and cv.is_visible_in_tree()) or hand.has(cv.card_id):
+			continue
+		var ghost = CardView.new()
+		ghost.setup(cv.card_id, cv.texture)
+		ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ghost.tooltip_text = ""
+		add_child(ghost)
+		ghost.top_level = true
+		ghost.custom_minimum_size = cv.size
+		ghost.size = cv.size
+		ghost.global_position = cv.global_position
+		ghost.slide = 8.0 / CardView.BASE_SIZE.y if cv.given else 0.0 # même place (la carte donnée est abaissée)
+		var tw: Tween = ghost.create_tween()
+		tw.tween_property(ghost, "slide", -0.7, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.parallel().tween_property(ghost, "modulate:a", 0.0, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_callback(ghost.queue_free)
+		return
+
+
+## La carte reçue du partenaire arrive dans la main comme à la donne (glisse du haut en apparaissant), avec son
+## bruit de carte. Si la main est refaite entre-temps, elle reste cachée jusqu'à son arrivée.
+func _receive_in() -> void:
+	var at := RECV_AT - (Time.get_ticks_msec() - recv_t0) / 1000.0
+	if at <= 0.0 or game.get("phase") != "play":
+		recv_card = "" # déjà arrivée
+		return
+	for cv in hand_box.get_children():
+		if cv is CardView and cv.card_id == recv_card:
+			cv.modulate.a = 0.0
+			cv.slide = -0.35
+			var tw := cv.create_tween()
+			tw.tween_interval(at)
+			tw.tween_callback(Callable(sound, "play").bind("slide"))
+			tw.tween_property(cv, "modulate:a", 1.0, 0.12)
+			tw.parallel().tween_property(cv, "slide", 0.0, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			return
 
 
 ## Survol d'une carte de la main : ses pions jouables s'allument déjà sur le plateau.
@@ -3746,7 +3894,10 @@ func _autotest_step() -> void:
 		print("[autotest] l'hôte retourne à l'accueil puis arrête l'hébergement")
 		Net.send_msg({"t": "leave"})
 		return
-	if autotest_moves >= autotest_limit:
+	if autotest_moves >= autotest_limit and not finish_pending:
+		# Les bots jouent encore pendant ces 2 s : sans ce garde-fou, chaque coup relancerait une attente,
+		# toujours en cours quand le jeu se ferme (fuite signalée à la sortie).
+		finish_pending = true
 		await get_tree().create_timer(2.0).timeout
 		_autotest_finish(0, "%d coups joués" % autotest_moves)
 

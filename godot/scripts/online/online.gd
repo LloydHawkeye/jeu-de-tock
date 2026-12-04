@@ -732,6 +732,8 @@ func quit_game(exit_code := 0) -> void:
 	if _quitting:
 		return
 	_quitting = true
+	get_tree().call_group("sons", "stop_all") # sons arrêtés tout de suite (voir sound.gd)
+	var t_stop := Time.get_ticks_msec()
 	# Les joueurs encore connectés sont prévenus (leur jeu revient à l'accueil) avant que tout s'arrête.
 	var notified := 0
 	if Host.is_running() and Host.mgr != null:
@@ -751,6 +753,8 @@ func quit_game(exit_code := 0) -> void:
 			await get_tree().process_frame
 	while notified > 0 and Time.get_ticks_msec() - t_quit < 800:
 		await get_tree().process_frame # le temps que le message parte
+	while Time.get_ticks_msec() - t_stop < 60:
+		await get_tree().process_frame # le temps que l'audio arrête ses lectures
 	host_stop()
 	client_close()
 	get_tree().quit(exit_code)
