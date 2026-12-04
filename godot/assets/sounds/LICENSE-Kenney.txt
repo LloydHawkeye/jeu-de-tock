@@ -1,8 +1,8 @@
-Bruitages et jingle de Kenney (www.kenney.nl), domaine public :
+Bruitages et jingles de Kenney (www.kenney.nl), domaine public :
 Creative Commons Zero (CC0), http://creativecommons.org/publicdomain/zero/1.0/
 
 Packs d'origine, fichiers renommés d'après l'effet du jeu (nom-N.ogg : plusieurs variantes) :
 - Casino Audio 1.1 : card-place-1..4 -> card, card-slide-4 -> deal, card-shove-1..4 -> slide
 - Impact Sounds : impactWood_heavy_000..002 -> enter, impactPunch_heavy_000 -> capture
 - Interface Sounds : confirmation_001 -> home
-- Music Jingles : jingles_PIZZI07 -> win
+- Music Jingles : jingles_PIZZI10 -> win, jingles_PIZZI07 -> lose

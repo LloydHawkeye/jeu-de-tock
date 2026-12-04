@@ -1,5 +1,5 @@
 ## Effets sonores du jeu : à toi de jouer, pas d'un pion, pion sorti, pion mangé, échange de pions, pion rentré,
-## victoire, carte jouée, donne (cartes distribuées), carte donnée ou reçue du partenaire.
+## victoire ou défaite, carte jouée, donne (cartes distribuées), carte donnée ou reçue du partenaire.
 ## Les bruitages sont des fichiers du dossier assets/sounds/ (nom de l'effet, éventuellement suivi de -1, -2… :
 ## plusieurs variantes, tirées au hasard). Un effet sans fichier est synthétisé au lancement (petits bips).
 extends Node
@@ -24,6 +24,10 @@ const SOUNDS := {
 		[523, 0.28, "triangle", 0.08, 0.0], [659, 0.28, "triangle", 0.08, 0.13], [784, 0.28, "triangle", 0.08, 0.26],
 		[1046, 0.28, "triangle", 0.08, 0.39], [1318, 0.28, "triangle", 0.08, 0.52],
 	],
+	"lose": [
+		[659, 0.24, "triangle", 0.08, 0.0], [587, 0.24, "triangle", 0.08, 0.15], [523, 0.24, "triangle", 0.08, 0.3],
+		[440, 0.45, "triangle", 0.08, 0.45],
+	],
 	"card": [[43, 0.07, "noise", 0.05, 0.0]],
 	"deal": [[43, 0.04, "noise", 0.03, 0.0]],
 	"slide": [[43, 0.14, "noise", 0.03, 0.0]],
@@ -43,11 +47,11 @@ const VARIED := ["enter", "capture", "card", "deal", "slide"]
 ## Correction de volume de chaque fichier (dB, par nom de fichier), pour que tous les effets s'entendent au même
 ## niveau. Mesurée en sonie perçue (pondération K de la norme ITU-R BS.1770, maximum sur 100 ms) : -20 LUFS pour
 ## les cartes, un peu plus fort pour les moments forts (pion sorti ou rentré, à toi de jouer, échange : -18 ;
-## victoire : -16 ; pion mangé avec sa chute : -15), un peu moins pour les sons répétés (pas d'un pion : -21,
+## victoire ou défaite : -16 ; pion mangé avec sa chute : -15), un peu moins pour les sons répétés (pas d'un pion : -21,
 ## cartes distribuées : -22), sans dépasser 0 dB en crête. Les bips synthétisés sont réglés par leur volume (SOUNDS).
 ## Un nouveau fichier se mesure de la même façon avant d'être ajouté ici.
 const GAIN := {
-	"capture": -5.4, "win": -2.9, "home": -9.5, "enter-1": -0.5, "enter-2": -0.6, "enter-3": -0.4,
+	"capture": -5.4, "win": -3.1, "lose": -2.9, "home": -9.5, "enter-1": -0.5, "enter-2": -0.6, "enter-3": -0.4,
 	"card-1": -0.7, "card-2": 2.0, "card-3": 1.1, "card-4": 0.8, "deal": -2.3,
 	"slide-1": 0.4, "slide-2": 2.0, "slide-3": 2.3, "slide-4": -0.4,
 }

@@ -2252,8 +2252,9 @@ func _after_state(prev: Dictionary) -> void:
 				board.show_banner(_t("Joker : tu pioches"), _t("{0} · rejoue tout de suite ou plus tard", [drawn_name]))
 				sound.play("turn")
 	if game.get("phase") == "over" and not prev.is_empty() and prev.get("phase") != "over":
-		sound.play("win")
 		var team := _int(game.get("winner"))
+		# Air joyeux pour l'équipe gagnante (et les spectateurs), plus triste pour l'équipe perdante.
+		sound.play("lose" if seat >= 0 and D.team_of(seat) != team else "win")
 		board.celebrate([D.SEAT_MAIN[team], D.SEAT_MAIN[team + 2]] if team >= 0 and team < 2 else [D.GOLD])
 
 
