@@ -591,17 +591,33 @@ func t_bloque() -> void:
 	place(st3, 0, 0, E.start_of(2) - 2)
 	place(st3, 2, 0, E.start_of(2), true)
 	eq(keys(st3), ["discard|5S"])
-	# Fin de partie : il a tout rentré et joue les pions de sa partenaire (encore à l'enclos) → une seule carte,
-	# car elle peut en sortir un entre-temps.
-	var st4 := setup([["5S"], ["2C"], [], []], 0, {"blockedHand": "all"})
+	# Fin de partie : il a tout rentré et joue les pions de sa partenaire (encore à l'enclos). Elle a un Roi et
+	# peut en sortir un entre-temps → une seule carte.
+	var st4 := setup([["5S"], ["2C"], ["KH", "3D"], []], 0, {"blockedHand": "all"})
 	for i in 4:
 		place(st4, 0, i, HOME + i)
 	eq(keys(st4), ["discard|5S"])
-	# Sa partenaire a tout rentré et peut sortir ses pions à lui : une seule carte.
-	var st5 := setup([["5S"], ["2C"], [], []], 0, {"blockedHand": "all"})
+	# Ni l'un ni l'autre n'a de quoi sortir un pion (ni As, ni Roi, ni joker) : la donne est finie pour eux, il
+	# défausse toute sa main.
+	var st4b := setup([["5S", "8C"], ["2C"], ["3D", "QH"], []], 0, {"blockedHand": "all"})
+	for i in 4:
+		place(st4b, 0, i, HOME + i)
+	eq(keys(st4b), ["discard_all"])
+	# Sa partenaire a tout rentré et peut sortir ses pions à lui avec son joker : une seule carte.
+	var st5 := setup([["5S"], ["2C"], ["JKR"], []], 0, {"blockedHand": "all", "jokers": true})
 	for i in 4:
 		place(st5, 2, i, HOME + i)
 	eq(keys(st5), ["discard|5S"])
+	# Elle n'a rien pour sortir un pion non plus : toute la main.
+	var st5b := setup([["5S"], ["2C"], ["9H"], []], 0, {"blockedHand": "all"})
+	for i in 4:
+		place(st5b, 2, i, HOME + i)
+	eq(keys(st5b), ["discard_all"])
+	# Option « une carte » : toujours une seule carte, même là.
+	var st5c := setup([["5S"], ["2C"], ["9H"], []], 0, {"blockedHand": "one"})
+	for i in 4:
+		place(st5c, 2, i, HOME + i)
+	eq(keys(st5c), ["discard|5S"])
 
 
 func t_joue_partenaire() -> void:

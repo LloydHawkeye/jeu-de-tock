@@ -27,7 +27,7 @@ Ces règles sont celles appliquées par le jeu (`godot/scripts/host/engine.gd`, 
 
 - On joue **une carte** et on applique son pouvoir.
 - Si au moins une carte est jouable, **on doit jouer**.
-- Si aucune carte n'est jouable, on **défausse une carte** de son choix. Mais un joueur qui n'a **aucun pion en jeu** (aucun pion sur la piste, et personne pour lui en sortir un) ne pourrait plus jouer de la donne : il défausse alors **toute sa main** d'un coup. Un joueur seulement gêné un moment par un pion, ou qui joue les pions de son partenaire en fin de partie, ne défausse toujours qu'une carte.
+- Si aucune carte n'est jouable, on **défausse une carte** de son choix. Mais un joueur qui n'a **aucun pion en jeu** (aucun pion sur la piste, et personne pour lui en sortir un) ne pourrait plus jouer de la donne : il défausse alors **toute sa main** d'un coup. Un joueur seulement gêné un moment par un pion ne défausse toujours qu'une carte. En fin de partie, quand les deux partenaires jouent les mêmes pions (l'un a déjà tout rentré) et qu'aucun n'est sur la piste, il défausse toute sa main seulement si son partenaire n'a pas non plus de quoi en sortir un (ni As, ni Roi, ni joker) ; sinon une carte.
   🔧 Option de la table « une carte » : même sans pion en jeu, on défausse une seule carte par tour.
 - Quand plus personne n'a de cartes, on passe à la donne suivante.
 

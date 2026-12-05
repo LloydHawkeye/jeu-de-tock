@@ -514,14 +514,20 @@ static func card_actions(state: Dictionary, seat: int, card: String) -> Array:
 	return out
 
 
-## Le joueur ne pourra plus rien jouer de toute la donne : aucun pion sur la piste, et personne ne pourra
-## lui en sortir un (il ne joue pas pour son partenaire, et son partenaire ne joue pas ses pions).
-static func cannot_play_this_deal(b: Dictionary, seat: int) -> bool:
-	if controlled_seat(b, seat) != seat or controlled_seat(b, partner_of(seat)) == seat:
-		return false
-	for p in b["pawns"][seat]:
+## Le joueur ne pourra plus rien jouer de toute la donne : aucun pion sur la piste parmi ceux qu'il joue, et
+## personne ne pourra en sortir un. Lui n'a pas de quoi (sinon il jouerait). En fin de partie, quand les deux
+## partenaires jouent les mêmes pions (l'un a tout rentré), il faut aussi que l'autre n'ait ni As, ni Roi, ni joker.
+static func cannot_play_this_deal(state: Dictionary, seat: int) -> bool:
+	var b: Dictionary = state["board"]
+	var cs := controlled_seat(b, seat)
+	for p in b["pawns"][cs]:
 		if is_track(p):
 			return false
+	var partner := partner_of(seat)
+	if controlled_seat(b, partner) == cs:
+		for c in state["hands"][partner]:
+			if card_rank(c) in ["A", "K", JOKER]:
+				return false
 	return true
 
 
@@ -546,7 +552,7 @@ static func legal_actions(state: Dictionary, seat: int) -> Array:
 	if not acts2.is_empty():
 		return acts2
 	# Option « toute la main » : seulement quand il ne pourra plus jouer de la donne ; sinon une carte.
-	if state["options"]["blockedHand"] == "all" and cannot_play_this_deal(state["board"], seat):
+	if state["options"]["blockedHand"] == "all" and cannot_play_this_deal(state, seat):
 		return [{"key": "discard_all", "type": "discard_all", "label": "Défausser toute ma main"}]
 	var out := []
 	for card in hand:
