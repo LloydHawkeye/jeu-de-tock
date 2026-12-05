@@ -1,7 +1,6 @@
 # Publier le jeu sur itch.io
 
-Tout est gratuit : itch.io (page **No payments**), Epic Online Services (pas de frais ni de redevance), Godot (MIT)
-et butler, l'outil d'envoi d'itch.io.
+Tout est gratuit : itch.io (page **No payments**), Epic Online Services (pas de frais ni de redevance), Godot (MIT).
 
 Fichiers de ce dossier :
 
@@ -37,17 +36,22 @@ marque ni de formulaire de confidentialité à remplir chez Epic.
 3. Ajoute 3 à 5 captures d'écran et une image de couverture (630 × 500).
 4. Laisse la page en **Draft** jusqu'au premier envoi du jeu (étape 4), puis teste le téléchargement.
 
-## 4. Envoyer le jeu avec butler
+## 4. Envoyer le jeu
 
-Une fois : installe butler (https://itch.io/docs/butler/installing.html), puis connecte-le à ton compte :
+À chaque version, le zip est prêt dans `build/` : `Tock-<version>-windows.zip`. Il contient le jeu exporté, ses
+bibliothèques et le mode d'emploi `LISEZMOI.txt`. Le numéro de version est celui de `godot/project.godot`,
+`application/config/version`.
 
-```powershell
-butler login
-```
+Envoi à la main, sur la page du jeu (**Edit game**, section **Uploads**) :
 
-À chaque version : exporte le jeu, ajoute le mode d'emploi, puis envoie le dossier (remplace `<pseudo>` par ton nom
-d'utilisateur itch.io et le numéro par celui de la version, aussi écrit dans `godot/project.godot`,
-`application/config/version`) :
+1. **Upload files** : choisis `build/Tock-<version>-windows.zip`.
+2. Coche **Windows** pour ce fichier (« This file will be played in the browser » reste décoché).
+3. Supprime l'ancien zip de la liste (icône corbeille), pour que les joueurs ne téléchargent que la dernière
+   version.
+4. **Save**, puis vérifie le téléchargement depuis la page publique.
+5. Poste le devlog de la version (dossier [devlogs](devlogs)) avec le même zip en fichier lié.
+
+Pour refaire le zip à la main (sinon, il est fait à chaque version) :
 
 ```powershell
 & "C:\Users\Lloyd\Godot\Godot_v4.6-stable_win64_console.exe" --headless --path godot --export-release "Windows Desktop" ../build/itch/Tock.exe
@@ -58,15 +62,11 @@ Copy-Item itch\LISEZMOI.txt build\itch\
 ```
 
 ```powershell
-butler push build/itch <pseudo>/tock:windows --userversion 1.4.1
+Compress-Archive -Path build\itch\* -DestinationPath build\Tock-1.4.1-windows.zip -Force
 ```
 
-```powershell
-butler status <pseudo>/tock:windows
-```
-
-Le canal `windows` fait reconnaître le fichier comme jeu Windows. butler n'envoie que ce qui a changé, et
-l'application itch.io met le jeu à jour toute seule chez les joueurs.
+butler, l'outil d'envoi en ligne de commande d'itch.io, reste possible si l'envoi à la main devient pénible : il
+n'envoie que ce qui a changé (https://itch.io/docs/butler/).
 
 ## 5. Avant de rendre la page publique
 

@@ -15,7 +15,7 @@ Les textes sont prêts à copier ; le français et l'anglais vont ensemble dans 
 | Kind of project | **Downloadable** |
 | Release status | **Released** (ou **In development** si tu préfères l'annoncer comme en cours) |
 | Pricing | **No payments** : gratuit, sans don. Pas de paiement, donc rien à configurer côté impôts ni versements. |
-| Uploads | fait par butler (voir [PUBLIER.md](PUBLIER.md)) ; coche **Windows** sur le fichier envoyé |
+| Uploads | le zip `build/Tock-<version>-windows.zip`, envoyé à la main (voir [PUBLIER.md](PUBLIER.md)) ; coche **Windows** |
 | Genre | **Card Game** |
 | Tags | `board-game`, `card-game`, `multiplayer`, `online`, `tabletop`, `ludo`, `team-based`, `french`, `free` |
 | AI generation disclosure | **Yes**, puis coche **Graphics** (illustrations des cartes faites avec Gemini) et **Code** (programmé avec Claude). itch.io demande de le déclarer. |
