@@ -39,7 +39,7 @@ Ces règles sont celles appliquées par le jeu (`godot/scripts/host/engine.gd`, 
 | **2, 3, 5, 6, 8, 9, 10** | Avancer d'autant de cases |
 | **4** | **Reculer** de 4 cases |
 | **7** | Avancer de 7, **divisible entre plusieurs pions différents** (4 + 3, 3 + 2 + 1 + 1…). 🔧 Variante de la table : le 7 **mange tous les pions sur son passage** |
-| **Valet** | Échanger un de ses pions avec un pion d'une autre couleur (🔧 option : aussi deux de ses propres pions) |
+| **Valet** | Échanger un de ses pions avec un pion adverse (🔧 option : **ou avancer de 11**) |
 | **Dame** | Avancer de 12 |
 | **Roi** | Sortir un pion de l'enclos **ou** avancer de 13, en **mangeant tous les pions sur son passage** (règle classique ; 🔧 avec la variante du 7, il ne mange qu'à l'arrivée) |
 
@@ -74,7 +74,9 @@ Règle classique (par défaut) : le **Roi** mange tous les pions qu'il dépasse 
 - **Sortir un pion** (As ou Roi) : le pion va sur sa case départ. Un pion d'une autre couleur qui s'y trouve est mangé. Impossible si un de ses propres pions occupe déjà la case départ.
 - **Pion protégé** 🛡 : un pion qui vient de sortir et qui est encore sur sa case départ ne peut être ni mangé, ni dépassé, ni visé par le Valet d'un autre joueur. Il **bloque tout le monde**, même son propriétaire. Son propriétaire peut, lui, le faire partir avec un Valet (voir plus bas). La protection disparaît dès qu'il bouge, même s'il revient plus tard sur cette case.
 - **Le 4** recule sur la piste. On n'entre jamais dans la maison à reculons, et un pion dans la maison ne recule pas.
-- **Le Valet** échange un de ses pions avec un pion d'une autre couleur (adversaire ou partenaire). Les deux pions doivent être sur la piste. Le pion visé ne doit pas être protégé ; le sien peut l'être : un pion qui vient de sortir peut partir par un échange (il perd alors sa protection, et le pion échangé arrive sur sa case départ sans protection). Les règles publiées le permettent (Wikipédia n'exclut que le pion adverse qui vient de sortir ; La Maison du Billard ne protège ce pion que des adversaires), sauf Tock et Deux de Pique, qui l'interdit. 🔧 Option de la table : il peut aussi échanger deux de ses propres pions. Rien ne bouge (deux pions de la même couleur sont identiques) : ça revient à passer son tour en jouant un Valet.
+- **Le Valet** échange un de ses pions avec un pion adverse (jamais avec un pion de son partenaire). Les deux pions doivent être sur la piste. Le pion visé ne doit pas être protégé ; le sien peut l'être : un pion qui vient de sortir peut partir par un échange (il perd alors sa protection, et le pion échangé arrive sur sa case départ sans protection). Les règles publiées le permettent (Wikipédia n'exclut que le pion adverse qui vient de sortir ; La Maison du Billard ne protège ce pion que des adversaires), sauf Tock et Deux de Pique, qui l'interdit. 🔧 Option de la table : il peut aussi échanger deux de ses propres pions. Rien ne bouge (deux pions de la même couleur sont identiques) : ça revient à passer son tour en jouant un Valet.
+- 🔧 **Option de la table « le Valet avance de 11 »** (désactivée par défaut) : au lieu d'échanger, le Valet peut aussi faire avancer un de ses pions de 11 cases, comme une carte ordinaire (il ne passe pas un pion protégé, mange à l'arrivée, peut entrer dans la maison).
+- 🔧 **Option de la table « le 5 »** (par défaut : il avance un de ses pions) : le 5 peut faire avancer de 5 **n'importe quel pion** du plateau (le sien, celui du partenaire ou d'un adversaire), ou **seulement un pion des autres joueurs** (partenaire et adversaires ; une fois ses 4 pions rentrés, seulement les adversaires). Le pion avancé mange à l'arrivée, peut entrer dans sa maison ou passer devant ; un pion protégé sur sa case départ peut être poussé (il perd sa protection et libère ceux qu'il bloquait). Un 5 en main n'est jamais « injouable pour toute la donne » : on ne défausse pas toute sa main tant qu'on garde un 5. Variante décrite par Board Game Arena (Toc).
 
 ## La maison
 
@@ -86,7 +88,7 @@ Règle classique (par défaut) : le **Roi** mange tous les pions qu'il dépasse 
 
 ## Jouer pour son partenaire
 
-Quand ses 4 pions sont rentrés, un joueur continue à jouer ses cartes, mais **avec les pions de son partenaire** : il les sort, les avance, les échange…
+Quand ses 4 pions sont rentrés, un joueur continue à jouer ses cartes, mais **avec les pions de son partenaire** : il les sort, les avance, les échange avec des pions adverses…
 
 ## Fin de partie
 

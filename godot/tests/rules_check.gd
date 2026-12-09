@@ -38,7 +38,9 @@ func _init() -> void:
 		["le 7 mange tous les pions sur son passage (y compris son équipe)", t_sept_mange_tout],
 		["option : le 7 épargne son équipe", t_sept_epargne],
 		["Valet : son propre pion protégé peut partir par un échange, jamais vers un pion protégé", t_valet_protege],
-		["option « échanger ses propres pions » : le Valet échange deux de ses pions, rien ne bouge", t_valet_siens],
+		["le Valet n'échange jamais deux de ses propres pions (ancienne option retirée)", t_valet_siens],
+		["option « le Valet avance de 11 » : désactivée par défaut ; échanger ou avancer de 11", t_valet_onze],
+		["option « le 5 » : ses pions (défaut), n'importe quel pion, ou seulement ceux des autres", t_cinq],
 		["règle classique : le Roi mange tout sur son passage, le 7 seulement à l'arrivée", t_roi_mangeur],
 		["règle classique : le Roi épargne son équipe si la table le décide", t_roi_epargne],
 		["le 7 ne franchit pas un pion protégé", t_sept_protege],
@@ -413,6 +415,7 @@ func t_valet() -> void:
 	place(st, 0, 1, 7)
 	place(st, 1, 0, 30)
 	place(st, 2, 0, E.start_of(2), true) # protégé
+	place(st, 2, 1, 40) # partenaire : jamais échangé
 	place(st, 3, 0, HOME + 3) # maison
 	var acts := legal(st, 0)
 	eq(sorted(pairs(acts)), ["0.0>1.0", "0.1>1.0"])
@@ -457,24 +460,98 @@ func t_valet_protege() -> void:
 
 
 func t_valet_siens() -> void:
+	# Le Valet n'échange jamais deux de ses propres pions (l'ancienne règle de table swapOwn n'existe plus) : sans
+	# autre pion sur la piste, il ne peut pas se jouer.
+	var st := setup([["JS"], ["2C"], [], []], 0, {"swapOwn": true})
+	place(st, 0, 0, 5)
+	place(st, 0, 1, 7)
+	eq(keys(st), ["discard|JS"])
+	eq(E.normalize_options({"swapOwn": true}).has("swapOwn"), false)
+
+
+func t_valet_onze() -> void:
 	var table := func(options: Dictionary) -> Dictionary:
 		var s := setup([["JS"], ["2C"], [], []], 0, options)
 		place(s, 0, 0, 5)
-		place(s, 0, 1, 7)
-		place(s, 0, 2, 9, true) # protégé : jamais échangé
+		place(s, 1, 0, 16) # adversaire, pile 11 cases plus loin
 		return s
-	# Par défaut, interdit : sans autre pion sur la piste, le Valet ne peut pas se jouer.
-	eq(keys(table.call({})), ["discard|JS"])
-	var st: Dictionary = table.call({"swapOwn": true})
-	var acts := legal(st, 0)
-	eq(sorted(pairs(acts)), ["0.0>0.1", "0.1>0.0"])
-	ok(str(acts[0].get("label", "")).contains("deux de ses pions"), str(acts[0].get("label")))
-	apply(st, 0, acts[0]["key"])
-	# Deux pions de la même couleur sont identiques : le plateau ne change pas, le Valet est joué, le tour passe.
-	eq(st["board"]["pawns"][0].slice(0, 3), [7, 5, 9])
-	eq(st["hands"][0], [])
+	# Par défaut (option désactivée) : le Valet ne fait qu'échanger.
+	var st0: Dictionary = table.call({})
+	ok(not legal(st0, 0).any(func(a): return a["type"] == "move"), "pas de +11 par défaut")
+	eq(pairs(legal(st0, 0)), ["0.0>1.0"])
+	# Option jackMove : échanger, ou avancer de 11 (ici en mangeant l'adversaire à l'arrivée).
+	var st: Dictionary = table.call({"jackMove": true})
+	ok(legal(st, 0).any(func(a): return a["type"] == "swap"), "l'échange reste possible")
+	var mv := find(st, func(x): return x["type"] == "move")
+	eq([mv.get("steps"), mv.get("to"), mv.get("captures")], [11, 16, [[1, 0]]])
+	apply(st, 0, mv["key"])
+	eq([pos(st, 0, 0), pos(st, 1, 0)], [16, BASE])
 	eq(st["turn"], 1)
-	ok(str(st["log"][-1]["text"]).contains("échange deux de ses pions"), str(st["log"][-1]["text"]))
+	ok(str(st["log"][-1]["text"]).contains("Valet : avance de 11"), str(st["log"][-1]["text"]))
+	# Sans adversaire à échanger, le Valet se joue quand même en avançant de 11.
+	var st2 := setup([["JS"], ["2C"], [], []], 0, {"jackMove": true})
+	place(st2, 0, 0, 5)
+	eq(keys(st2), ["move|JS|0.0"])
+	# Un pion protégé sur le chemin bloque le +11 comme n'importe quelle carte.
+	var st3 := setup([["JS"], ["2C"], [], []], 0, {"jackMove": true})
+	place(st3, 0, 0, 10)
+	place(st3, 1, 0, E.start_of(1), true)
+	ok(not legal(st3, 0).any(func(a): return a["type"] == "move"), "bloqué par le pion protégé en %d" % E.start_of(1))
+
+
+func t_cinq() -> void:
+	var table := func(five: String) -> Dictionary:
+		var st := setup([["5S"], ["2C"], [], []], 0, {"fiveMove": five} if five != "" else {})
+		place(st, 0, 0, 5) # le mien
+		place(st, 1, 0, 20) # adversaire
+		place(st, 2, 0, 40) # partenaire
+		place(st, 3, 0, 25) # adversaire, 5 cases devant le pion bleu
+		return st
+	var movers := func(st: Dictionary) -> Array:
+		var out := []
+		for a in legal(st, 0):
+			if a["type"] == "move":
+				out.append("%d.%d" % [pawn_of(a)[0], pawn_of(a)[1]])
+		out.sort()
+		return out
+	# Par défaut : le 5 n'avance que ses propres pions.
+	eq(movers.call(table.call("")), ["0.0"])
+	eq(E.normalize_options({})["fiveMove"], "own")
+	eq(E.normalize_options({"fiveMove": "n'importe"})["fiveMove"], "own")
+	# N'importe quel pion : le mien, le partenaire, les adversaires.
+	eq(movers.call(table.call("any")), ["0.0", "1.0", "2.0", "3.0"])
+	# Seulement ceux des autres : jamais le mien.
+	var st: Dictionary = table.call("others")
+	eq(movers.call(st), ["1.0", "2.0", "3.0"])
+	# Le pion bleu avancé de 5 mange le vert à l'arrivée ; le tour passe, le journal dit à qui est le pion.
+	var a := find(st, func(x): return x["type"] == "move" and pawn_of(x) == [1, 0])
+	eq(a.get("captures"), [[3, 0]])
+	apply(st, 0, a["key"])
+	eq([pos(st, 1, 0), pos(st, 3, 0)], [25, BASE])
+	eq(st["turn"], 1)
+	ok(str(st["log"][-1]["text"]).contains("pion de"), str(st["log"][-1]["text"]))
+	# Ses 4 pions rentrés, on joue ceux du partenaire : « les autres », ce sont alors seulement les adversaires.
+	var st2 := setup([["5S"], ["2C"], [], []], 0, {"fiveMove": "others"})
+	for i in 4:
+		place(st2, 0, i, HOME + i)
+	place(st2, 1, 0, 20)
+	place(st2, 2, 0, 40)
+	eq(movers.call(st2), ["1.0"])
+	# Un pion protégé sur sa case départ peut être poussé : il perd sa protection.
+	var st3 := setup([["5S"], ["2C"], [], []], 0, {"fiveMove": "any"})
+	place(st3, 1, 0, E.start_of(1), true)
+	var p := find(st3, func(x): return x["type"] == "move" and pawn_of(x) == [1, 0])
+	eq(p.get("to"), E.start_of(1) + 5)
+	apply(st3, 0, p["key"])
+	eq(st3["board"]["fresh"][1][0], false)
+	# Un pion adverse juste avant sa maison : on choisit de le faire rentrer, ou de le faire passer devant.
+	var st4 := setup([["5S"], ["2C"], [], []], 0, {"fiveMove": "others"})
+	place(st4, 1, 0, posmod(E.pieu_of(1) - 2, 72))
+	var ks := keys(st4)
+	ok(ks.has("move|5S|1.0") and ks.has("move|5S|1.0|piste"), str(ks))
+	# Aucun pion sur la piste mais un 5 en main : pas « toute la main défaussée » (le 5 servira peut-être plus tard).
+	eq(keys(setup([["5S", "9C"], ["2C"], [], []], 0, {"fiveMove": "any"})), ["discard|5S", "discard|9C"])
+	eq(keys(setup([["5S", "9C"], ["2C"], [], []], 0, {})), ["discard_all"])
 
 
 func t_roi_mangeur() -> void:
@@ -664,11 +741,11 @@ func t_donneur() -> void:
 
 func t_donnes_classiques() -> void:
 	var d := E.normalize_options({})
-	eq(d, {"blockedHand": "all", "sevenEatsTeam": true, "dealMode": "classic", "jokers": false, "eater": "K", "swapOwn": false}, "options par défaut")
-	eq(E.normalize_options({"eater": "7", "swapOwn": true})["eater"], "7")
-	eq(E.normalize_options({"eater": "7", "swapOwn": true})["swapOwn"], true)
-	eq(E.normalize_options({"eater": "Q", "swapOwn": "oui"})["eater"], "K")
-	eq(E.normalize_options({"eater": "Q", "swapOwn": "oui"})["swapOwn"], false)
+	eq(d, {"blockedHand": "all", "sevenEatsTeam": true, "dealMode": "classic", "jokers": false, "eater": "K", "jackMove": false, "fiveMove": "own"}, "options par défaut")
+	eq(E.normalize_options({"eater": "7", "jackMove": true})["eater"], "7")
+	eq(E.normalize_options({"eater": "7", "jackMove": true})["jackMove"], true)
+	eq(E.normalize_options({"eater": "Q", "jackMove": "oui"})["eater"], "K")
+	eq(E.normalize_options({"eater": "Q", "jackMove": "oui"})["jackMove"], false)
 	eq(E.normalize_options({"dealMode": "five", "blockedHand": "one"})["dealMode"], "five")
 	eq(E.normalize_options({"dealMode": "five", "blockedHand": "one"})["blockedHand"], "one")
 	var st := E.create_game({"dealMode": "classic"}, 42, 0)
@@ -945,7 +1022,8 @@ func t_parties_bots() -> void:
 			"sevenEatsTeam": g % 4 != 1,
 			"dealMode": "five" if g % 2 else "classic",
 			"eater": "K" if g % 3 == 1 else "7",
-			"swapOwn": g % 2 == 0,
+			"jackMove": g % 2 == 0,
+			"fiveMove": ["own", "any", "others"][g % 3],
 		}
 		var st := E.create_game(options, 1000 + g)
 		var random := lcg(12345 + g)
@@ -1022,7 +1100,8 @@ func t_parties_hasard() -> void:
 			"blockedHand": "all" if rng.randf() < 0.5 else "one",
 			"dealMode": "five" if rng.randf() < 0.5 else "classic",
 			"jokers": rng.randf() < 0.5,
-			"swapOwn": rng.randf() < 0.5,
+			"jackMove": rng.randf() < 0.5,
+			"fiveMove": ["own", "any", "others"][rng.randi() % 3],
 		}
 		var st := E.create_game(options, rng.randi() & 0x7FFFFFFF)
 		var human := rng.randf()

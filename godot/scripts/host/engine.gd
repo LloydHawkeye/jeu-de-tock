@@ -21,6 +21,8 @@ const COLOR_NAMES := ["Rouge", "Bleu", "Jaune", "Vert"]
 ## 52 cartes par paquet : les 2 qui restent servent aux pioches des jokers (un joker joué = une carte piochée).
 const JOKER := "JK"
 const JOKERS := ["JKR", "JKB"]
+## Option de la table jackMove : le Valet peut aussi avancer de JACK_MOVE cases.
+const JACK_MOVE := 11
 const POWERS := {
 	"A": {"enter": true, "move": 1},
 	"2": {"move": 2},
@@ -81,7 +83,8 @@ static func normalize_options(o) -> Dictionary:
 	var d: Dictionary = o if o is Dictionary else {}
 	var eats = d.get("sevenEatsTeam", true)
 	var jokers = d.get("jokers", false)
-	var swap_own = d.get("swapOwn", false)
+	var jack_move = d.get("jackMove", false)
+	var five := str(d.get("fiveMove", ""))
 	return {
 		"blockedHand": "one" if str(d.get("blockedHand", "")) == "one" else "all",
 		"sevenEatsTeam": not (eats is bool and eats == false),
@@ -89,8 +92,11 @@ static func normalize_options(o) -> Dictionary:
 		"jokers": jokers is bool and jokers == true,
 		# Carte qui mange tout sur son passage : "K", le Roi (règle classique, par défaut), ou "7" (variante).
 		"eater": "7" if str(d.get("eater", "")) == "7" else "K",
-		# Le Valet peut aussi échanger deux de ses propres pions (rien ne bouge : ça revient à passer).
-		"swapOwn": swap_own is bool and swap_own == true,
+		# Le Valet peut aussi avancer de 11 (au lieu d'échanger). Désactivé par défaut.
+		"jackMove": jack_move is bool and jack_move == true,
+		# Le 5 : "own", avance un de ses pions (par défaut) ; "any", n'importe quel pion du plateau (le sien, celui du
+		# partenaire ou d'un adversaire) ; "others", seulement les pions des autres joueurs.
+		"fiveMove": five if five in ["any", "others"] else "own",
 	}
 
 
@@ -340,11 +346,10 @@ static func apply_sim(b: Dictionary, s: int, i: int, res: Dictionary, entering :
 	b["fresh"][s][i] = entering
 
 
-## Valet : un de ses pions contre un pion d'une autre couleur, tous deux sur l'anneau. Le pion visé ne doit pas
-## être protégé ; le sien peut l'être (il perd alors sa protection). Identique au JS.
-## own (option swapOwn) : aussi contre un autre de ses propres pions (rien ne bouge), aucun des deux n'étant protégé.
-static func can_swap(b: Dictionary, s: int, i: int, os: int, oi: int, own := false) -> bool:
-	if s == os and (not own or i == oi or b["fresh"][s][i]):
+## Valet : un de ses pions contre un pion adverse (jamais celui d'un coéquipier), tous deux sur l'anneau. Le pion
+## visé ne doit pas être protégé ; le sien peut l'être (il perd alors sa protection).
+static func can_swap(b: Dictionary, s: int, i: int, os: int, oi: int) -> bool:
+	if team_of(s) == team_of(os):
 		return false
 	var a: int = b["pawns"][s][i]
 	var c: int = b["pawns"][os][oi]
@@ -476,15 +481,16 @@ static func card_actions(state: Dictionary, seat: int, card: String) -> Array:
 	if pw.has("move"):
 		var mv: int = pw["move"]
 		var mode := move_mode(card, state.get("options", {}))
-		for i in PAWNS:
-			# Quand le compte tombe juste, deux coups : entrer dans la maison, ou passer devant (clé « |piste »).
-			for fo in forward_options(b, cs, i, mv, mode):
-				var res: Dictionary = fo["res"]
-				var piste: bool = fo["piste"]
-				var a := {"key": "move|%s|%d.%d%s" % [card, cs, i, "|piste" if piste else ""], "type": "move", "card": card, "pawn": [cs, i], "steps": mv}
-				a.merge(res)
-				a["label"] = "Avancer de %d%s%s" % [mv, " → maison" if is_home(res["to"]) else (" · passe devant sa maison" if piste else ""), cap_label(res["captures"])]
-				out.append(a)
+		for ps in move_seats(state, seat, card):
+			for i in PAWNS:
+				# Quand le compte tombe juste, deux coups : entrer dans la maison, ou passer devant (clé « |piste »).
+				for fo in forward_options(b, ps, i, mv, mode):
+					var res: Dictionary = fo["res"]
+					var piste: bool = fo["piste"]
+					var a := {"key": "move|%s|%d.%d%s" % [card, ps, i, "|piste" if piste else ""], "type": "move", "card": card, "pawn": [ps, i], "steps": mv}
+					a.merge(res)
+					a["label"] = "Avancer de %d%s%s%s" % [mv, "" if ps == cs else " un pion de {p%d}" % ps, " → maison" if is_home(res["to"]) else (" · passe devant sa maison" if piste else ""), cap_label(res["captures"])]
+					out.append(a)
 	if pw.has("back"):
 		var bk: int = pw["back"]
 		for i in PAWNS:
@@ -495,23 +501,46 @@ static func card_actions(state: Dictionary, seat: int, card: String) -> Array:
 				a["label"] = "Reculer de %d%s" % [bk, cap_label(res["captures"])]
 				out.append(a)
 	if pw.get("swap", false):
-		var own: bool = state.get("options", {}).get("swapOwn", false)
 		for i in PAWNS:
 			for os in SEATS:
 				for oi in PAWNS:
-					if can_swap(b, cs, i, os, oi, own):
+					if can_swap(b, cs, i, os, oi):
 						out.append({
 							"key": "swap|%s|%d.%d|%d.%d" % [card, cs, i, os, oi],
 							"type": "swap",
 							"card": card,
 							"pawn": [cs, i],
 							"with": [os, oi],
-							"label": "Échanger deux de ses pions (rien ne bouge)" if os == cs else "Échanger avec un pion de {p%d}" % os,
+							"label": "Échanger avec un pion de {p%d}" % os,
 						})
+		# Option de la table : le Valet peut aussi avancer de 11.
+		if state.get("options", {}).get("jackMove", false):
+			for i in PAWNS:
+				for fo in forward_options(b, cs, i, JACK_MOVE, "normal"):
+					var res: Dictionary = fo["res"]
+					var piste: bool = fo["piste"]
+					var a := {"key": "move|%s|%d.%d%s" % [card, cs, i, "|piste" if piste else ""], "type": "move", "card": card, "pawn": [cs, i], "steps": JACK_MOVE}
+					a.merge(res)
+					a["label"] = "Avancer de %d%s%s" % [JACK_MOVE, " → maison" if is_home(res["to"]) else (" · passe devant sa maison" if piste else ""), cap_label(res["captures"])]
+					out.append(a)
 	if pw.has("seven"):
 		for o in seven_options(b, seat, int(pw["seven"]), [], state["options"]):
 			out.append(seven_action(card, o))
 	return out
+
+
+## Places dont `card` peut faire avancer les pions : celles que joue le joueur, sauf le 5 avec l'option fiveMove
+## (« any » : toutes ; « others » : celles des autres joueurs, partenaire compris tant qu'on ne joue pas ses pions).
+static func move_seats(state: Dictionary, seat: int, card: String) -> Array:
+	var cs := controlled_seat(state["board"], seat)
+	if card_rank(card) != "5":
+		return [cs]
+	match str(state.get("options", {}).get("fiveMove", "own")):
+		"any":
+			return range(SEATS)
+		"others":
+			return range(SEATS).filter(func(x): return x != seat and x != cs)
+	return [cs]
 
 
 ## Le joueur ne pourra plus rien jouer de toute la donne : aucun pion sur la piste parmi ceux qu'il joue, et
@@ -523,6 +552,11 @@ static func cannot_play_this_deal(state: Dictionary, seat: int) -> bool:
 	for p in b["pawns"][cs]:
 		if is_track(p):
 			return false
+	# Option du 5 sur les pions des autres : un 5 en main pourra servir dès qu'un autre pion sera sur la piste.
+	if str(state.get("options", {}).get("fiveMove", "own")) != "own":
+		for c in state["hands"][seat]:
+			if card_rank(c) == "5":
+				return false
 	var partner := partner_of(seat)
 	if controlled_seat(b, partner) == cs:
 		for c in state["hands"][partner]:
@@ -775,12 +809,7 @@ static func apply_action(state: Dictionary, seat: int, key: String) -> String:
 			apply_swap(b, s2, i2, os, oi)
 			state["events"].append({"type": "swap", "a": a["pawn"], "b": a["with"], "aFrom": a_from, "bFrom": b_from})
 			var p := "{p%d}" % seat
-			if os == s2:
-				if s2 == seat:
-					add_log(state, seat, msg("{0} joue un Valet : échange deux de ses pions (rien ne bouge).", [p]))
-				else:
-					add_log(state, seat, msg("{0} joue un Valet : échange deux pions de {1} (rien ne bouge).", [p, "{p%d}" % s2]))
-			elif s2 == seat:
+			if s2 == seat:
 				add_log(state, seat, msg("{0} joue un Valet : échange un pion avec un pion de {1}.", [p, "{p%d}" % os]))
 			else:
 				add_log(state, seat, msg("{0} joue un Valet : échange un pion (pion de {1}) avec un pion de {2}.", [p, "{p%d}" % s2, "{p%d}" % os]))

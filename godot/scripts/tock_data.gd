@@ -53,6 +53,17 @@ const KING_EATS_POWERS := {
 	"K": {"big": "+13", "ribbon": "MANGE TOUT", "text": "Sortir un pion", "small": "ou avancer de 13", "note": "mange tous les pions sur son passage"},
 }
 
+## Option de la table « le Valet avance de 11 » : ce que dit le Valet (dessiné par le jeu, sans image J?-onze).
+const JACK_MOVE_POWER := {"icon": "swap", "pill": "ÉCHANGE OU +11", "text": "Échanger", "small": "un de tes pions avec un autre, ou l'avancer de 11"}
+## Règle de la table en cours : le Valet peut aussi avancer de 11.
+static var jack_move := false
+## Option de la table « le 5 » : "own" (ses pions), "any" (n'importe quel pion), "others" (ceux des autres joueurs).
+static var five_move := "own"
+const FIVE_POWERS := {
+	"any": {"big": "+5", "text": "Avancer de 5", "small": "n'importe quel pion"},
+	"others": {"big": "+5", "text": "Avancer de 5", "small": "un pion d'un autre joueur"},
+}
+
 ## Carte qui mange tout sur son passage avec les règles de la table en cours : "K" (le Roi, règle classique, par
 ## défaut) ou "7" (variante de la table).
 static var eater := "K"
@@ -60,6 +71,10 @@ static var eater := "K"
 
 ## Pouvoir écrit sur une carte (selon la carte qui mange tout).
 static func card_power(r: String) -> Dictionary:
+	if jack_move and r == "J":
+		return JACK_MOVE_POWER
+	if r == "5" and FIVE_POWERS.has(five_move):
+		return FIVE_POWERS[five_move]
 	if eater == "K" and KING_EATS_POWERS.has(r):
 		return KING_EATS_POWERS[r]
 	return CARD_POWERS.get(r, {})
@@ -80,10 +95,10 @@ const RULES := {
 			["AH", "As", "Sortir un pion de l'enclos [i]ou[/i] avancer de 1"],
 			["KS", "Roi", "Sortir un pion [i]ou[/i] avancer de 13. Règle classique (par défaut) : il [b]mange tous les pions sur son passage[/b] ! Avec la variante « le 7 mange tout », il ne mange qu'à l'arrivée."],
 			["QH", "Dame", "Avancer de 12"],
-			["JD", "Valet", "Échanger un de ses pions avec un pion d'une autre couleur, sur la piste. Le pion visé ne doit pas être protégé ; le sien peut l'être. Règle de table : aussi deux de ses propres pions (rien ne bouge : ça revient à passer)."],
+			["JD", "Valet", "Échanger un de ses pions avec un pion adverse (jamais celui de son partenaire), sur la piste. Le pion visé ne doit pas être protégé ; le sien peut l'être. Règle de table : le Valet peut aussi [i]avancer de 11[/i] au lieu d'échanger."],
 			["7C", "7", "Avancer de 7, [b]divisible[/b] entre plusieurs pions différents (4 + 3, 3 + 2 + 1 + 1…), chaque pion n'en recevant qu'une part. Il doit être joué en entier ; chaque pion ne mange qu'à son arrivée. Variante de la table « le 7 mange tout » : c'est le 7 qui [b]mange tous les pions sur son passage[/b], et le Roi seulement à l'arrivée."],
 			["4S", "4", "Reculer de 4"],
-			["9D", "2 3 5 6 8 9 10", "Avancer d'autant de cases"],
+			["9D", "2 3 5 6 8 9 10", "Avancer d'autant de cases. Règle de table : le 5 peut faire avancer [i]n'importe quel pion[/i] (le sien, celui du partenaire ou d'un adversaire), ou [i]seulement un pion des autres joueurs[/i]. Le pion avancé mange à l'arrivée, peut rentrer chez lui ou passer devant sa maison ; un pion protégé peut être poussé (il perd sa protection)."],
 			["JKR", "Joker", "Variante de table (2 jokers) : sortir un pion [i]ou[/i] avancer de 18, puis [b]piocher une carte[/b] et rejouer tout de suite [i]ou[/i] plus tard."],
 		],
 		"after": [
@@ -107,10 +122,10 @@ const RULES := {
 			["AH", "Ace", "Bring a pawn out of the pen [i]or[/i] move 1"],
 			["KS", "King", "Bring a pawn out [i]or[/i] move 13. Classic rule (default): it [b]captures every pawn it passes[/b]! With the house rule “the 7 eats all”, it only captures where it lands."],
 			["QH", "Queen", "Move 12"],
-			["JD", "Jack", "Swap one of your pawns with a pawn of another colour, on the track. The targeted pawn must not be protected; yours may be. Table rule: also two of your own pawns (nothing moves: it amounts to passing)."],
+			["JD", "Jack", "Swap one of your pawns with an opponent's pawn (never your partner's), on the track. The targeted pawn must not be protected; yours may be. Table rule: the Jack may also [i]move 11[/i] instead of swapping."],
 			["7C", "7", "Move 7, [b]split[/b] between several different pawns (4 + 3, 3 + 2 + 1 + 1…), each pawn getting only one part. It must be played in full; each pawn only captures where it lands. House rule “the 7 eats all”: the 7 is the one that [b]captures every pawn it passes[/b], and the King only where it lands."],
 			["4S", "4", "Move back 4"],
-			["9D", "2 3 5 6 8 9 10", "Move that many spaces"],
+			["9D", "2 3 5 6 8 9 10", "Move that many spaces. Table rule: the 5 may move [i]any pawn[/i] (yours, your partner's or an opponent's), or [i]only another player's pawn[/i]. The moved pawn captures where it lands, and may enter its home or go past it; a protected pawn can be pushed (it loses its protection)."],
 			["JKR", "Joker", "Table option (2 jokers): bring a pawn out [i]or[/i] move 18, then [b]draw a card[/b] and play again right away [i]or[/i] later."],
 		],
 		"after": [

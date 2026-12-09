@@ -8,7 +8,7 @@
 ##   --fresh-id                   nouvel identifiant de joueur (chaque fenêtre ouverte en même temps sur un PC prend
 ##                                déjà le sien : voir _other_instance_running) ; --client-id=… : identifiant imposé (test)
 ##   --autotest [--host] [--join=CODE] [--moves=40] [--screenshot=chemin.png] [--tour=dossier]
-##              [--table=eater=K,swapOwn=true] [--nudge-ms=3000]
+##              [--table=eater=K,jackMove=true] [--nudge-ms=3000]
 ##              [--online-host[=private]] [--online-join=CODE] [--wait-humans=2]
 ##                                partie automatique de test (--host : ce jeu héberge sur le réseau local ;
 ##                                --online-host : il héberge une partie en ligne, publique ou privée ;
@@ -64,6 +64,7 @@ var chat_msgs: Array = []
 # --- état de l'interface
 var sel_card := ""
 var sel_pawn := ""
+var jack_choice := {} # Valet +11 qui arrive sur un pion qu'on pourrait aussi échanger : {move, swap}, au joueur de choisir
 var hover_pawn := ""
 var hover_target := ""
 var busy := false
@@ -138,7 +139,7 @@ var card_scale := HAND_ZOOM # taille des cartes de la main (×1,3 pour un écran
 # --- test automatique
 var autotest := false
 var autotest_host := false
-var autotest_table := {} # --table=eater=K,swapOwn=true : règles de la table posées avant de lancer la partie
+var autotest_table := {} # --table=eater=K,jackMove=true : règles de la table posées avant de lancer la partie
 
 ## Rappel « c'est ton tour » (voir _check_nudge) : premier rappel nudge_first_ms après le début de mon tour,
 ## puis le son toutes les nudge_repeat_ms si je ne touche à rien.
@@ -206,9 +207,10 @@ var lobby_seats: GridContainer
 var lobby_options: VBoxContainer
 var opt_eats: CheckBox
 var opt_eater: OptionButton
-var opt_swap_own: CheckBox
+var opt_jack_move: CheckBox
 var opt_blocked: OptionButton
 var opt_deal: OptionButton
+var opt_five: OptionButton
 var opt_jokers: CheckBox
 var opt_note: Label
 var lobby_hint: Label
@@ -498,8 +500,12 @@ func _fill_table_rules() -> void:
 	lines.append(_t("Bloqué sans pion en jeu : toute la main défaussée") if str(o.get("blockedHand", "all")) == "all" else _t("Bloqué : une carte défaussée"))
 	if bool(o.get("jokers", false)):
 		lines.append(_t("Avec 2 jokers"))
-	if bool(o.get("swapOwn", false)):
-		lines.append(_t("Valet : aussi entre ses propres pions"))
+	if bool(o.get("jackMove", false)):
+		lines.append(_t("Valet : échanger ou avancer de 11"))
+	if str(o.get("fiveMove", "own")) == "any":
+		lines.append(_t("Le 5 avance n'importe quel pion"))
+	elif str(o.get("fiveMove", "own")) == "others":
+		lines.append(_t("Le 5 avance un pion des autres joueurs"))
 	var text := "
 ".join(PackedStringArray(lines.map(func(l): return "• " + l)))
 	if table_rules_text.text != text:
@@ -1267,9 +1273,15 @@ func _build_lobby() -> Control:
 	opt_blocked = _option_row("Si aucune carte n'est jouable, défausser :", ["une carte", "toute sa main s'il n'a aucun pion en jeu"])
 	opt_blocked.tooltip_text = "Toute sa main : seulement quand le joueur n'a aucun pion sur la piste (il ne pourrait plus jouer de la donne).\nGêné un moment par un pion, il ne défausse qu'une carte."
 	opt_blocked.item_selected.connect(func(idx): Net.send_msg({"t": "options", "options": {"blockedHand": "all" if idx == 1 else "one"}}))
-	opt_deal = _option_row("Cartes par donne :", ["toujours 5 (5, 5, 3)", "5, 4, 4 (classique)"])
+	var deal_row := HBoxContainer.new()
+	deal_row.add_theme_constant_override("separation", 18)
+	lobby_options.add_child(deal_row)
+	opt_deal = _option_row("Cartes par donne :", ["toujours 5 (5, 5, 3)", "5, 4, 4 (classique)"], deal_row)
 	opt_deal.tooltip_text = "Toujours 5 : 5 cartes à chaque donne ; la dernière donne du paquet n'en a que 3."
 	opt_deal.item_selected.connect(func(idx): Net.send_msg({"t": "options", "options": {"dealMode": "classic" if idx == 1 else "five"}}))
+	opt_five = _option_row("Le 5 :", ["avance un de tes pions", "avance n'importe quel pion", "avance un pion des autres"], deal_row)
+	opt_five.tooltip_text = "N'importe quel pion : le tien, celui de ton partenaire ou d'un adversaire.\nUn pion des autres : jamais le tien (ton partenaire et tes adversaires).\nLe pion avancé mange à l'arrivée, peut rentrer chez lui ou passer devant sa maison."
+	opt_five.item_selected.connect(func(idx): Net.send_msg({"t": "options", "options": {"fiveMove": ["own", "any", "others"][idx]}}))
 	opt_jokers = CheckBox.new()
 	opt_jokers.text = "Jouer avec 2 jokers"
 	opt_jokers.tooltip_text = "Joker : sortir un pion ou avancer de 18, puis piocher une carte\net rejouer tout de suite ou plus tard."
@@ -1278,11 +1290,11 @@ func _build_lobby() -> Control:
 	card_row.add_theme_constant_override("separation", 28)
 	lobby_options.add_child(card_row)
 	card_row.add_child(opt_jokers)
-	opt_swap_own = CheckBox.new()
-	opt_swap_own.text = "Le Valet peut échanger deux de tes propres pions"
-	opt_swap_own.tooltip_text = "Rien ne bouge (tes pions sont identiques) :\nça revient à passer ton tour avec un Valet."
-	opt_swap_own.toggled.connect(func(on): Net.send_msg({"t": "options", "options": {"swapOwn": on}}))
-	card_row.add_child(opt_swap_own)
+	opt_jack_move = CheckBox.new()
+	opt_jack_move.text = "Le Valet peut aussi avancer de 11"
+	opt_jack_move.tooltip_text = "Avec un Valet : échanger deux pions, ou avancer un de tes pions de 11 cases."
+	opt_jack_move.toggled.connect(func(on): Net.send_msg({"t": "options", "options": {"jackMove": on}}))
+	card_row.add_child(opt_jack_move)
 	opt_note = _label("Seul l'hôte peut changer ces règles.", 13, D.MUTED)
 	lobby_options.add_child(opt_note)
 	var cp := PanelContainer.new()
@@ -2088,6 +2100,8 @@ func _on_message(msg: Dictionary) -> void:
 			me = {}
 			chat_msgs = []
 			D.eater = "K" # règle par défaut, pour les règles affichées hors partie
+			D.jack_move = false
+			D.five_move = "own"
 			_forget_sent()
 			_render()
 			if autotest and restarted and not finishing:
@@ -2126,6 +2140,8 @@ func _process_queue() -> void:
 				autopilot_at[s] = int(msg["at"]) + int(sv[s]["autopilotIn"])
 		_check_online_ad()
 		D.eater = "7" if str(room.get("options", {}).get("eater", "K")) == "7" else "K" # le Roi (règle classique) ou le 7 mange tout
+		D.jack_move = bool(room.get("options", {}).get("jackMove", false)) # le Valet peut aussi avancer de 11
+		D.five_move = str(room.get("options", {}).get("fiveMove", "own")) # le 5 : ses pions, tous, ou ceux des autres
 		var m = msg.get("me")
 		me = m if m is Dictionary else {}
 		board.set_view(_seat() if _seat() >= 0 else 0)
@@ -2318,12 +2334,6 @@ func _ref(p) -> String:
 	return D.ref_str(p)
 
 
-## Valet qui échange deux de ses propres pions (option de la table) : rien ne bouge, ça revient à passer. Il se
-## joue par un bouton, pas en cliquant sur les pions (un clic pour changer de pion jouerait le Valet pour rien).
-func _is_own_swap(a: Dictionary) -> bool:
-	return a.get("type") == "swap" and int(a["with"][0]) == int(a["pawn"][0])
-
-
 ## Coups jouables sur le plateau avec la carte choisie (ou la suite d'un 7).
 func _choices() -> Array:
 	var acts := _actions()
@@ -2333,7 +2343,7 @@ func _choices() -> Array:
 		return acts.filter(func(a): return a.get("type") == "seven")
 	if sel_card == "":
 		return []
-	return acts.filter(func(a): return a.get("card") == sel_card and a.get("type") != "discard" and not _is_own_swap(a))
+	return acts.filter(func(a): return a.get("card") == sel_card and a.get("type") != "discard")
 
 
 ## Coups possibles d'un pion parmi `ch` (pour un pion de l'enclos : la sortie).
@@ -2358,6 +2368,21 @@ func _texture_for(card: String) -> Texture2D:
 			var tv := _tex(k)
 			if tv != null:
 				return tv
+		return null
+	# Option « le Valet avance de 11 » : images JH-onze / J-onze (« ÉCHANGE OU +11 ») ; sans elles, dessiné par le jeu.
+	if D.jack_move and r == "J":
+		for k in [key + "-ONZE", r + "-ONZE"]:
+			var tj := _tex(k)
+			if tj != null:
+				return tj
+		return null
+	# Option « le 5 » : images 5H-tous / 5-tous (n'importe quel pion) et 5H-autres / 5-autres (pion d'un autre joueur).
+	if r == "5" and D.five_move in ["any", "others"]:
+		var v5 := "TOUS" if D.five_move == "any" else "AUTRES"
+		for k in [key + "-" + v5, r + "-" + v5]:
+			var t5 := _tex(k)
+			if t5 != null:
+				return t5
 		return null
 	var t := _tex(key)
 	return t if t != null else _tex(r)
@@ -2733,6 +2758,7 @@ func _set_tab(t: String) -> void:
 func _on_card_clicked(card: String) -> void:
 	if game.is_empty() or _seat() < 0 or busy:
 		return
+	jack_choice = {}
 	if game.get("phase") == "exchange":
 		if me.get("exchangeCard") != null or sent_exchange_deal == _int(game.get("dealNo")):
 			return
@@ -2763,9 +2789,16 @@ func _on_pawn_clicked(s: int, i: int) -> void:
 			_toast(_t("Choisis d'abord une carte."))
 		return
 	var r := "%d.%d" % [s, i]
+	jack_choice = {}
 	if sel_pawn != "":
 		for a in ch:
 			if a.get("type") == "swap" and _ref(a["pawn"]) == sel_pawn and _ref(a["with"]) == r:
+				# Le Valet pourrait aussi avancer de 11 pile sur ce pion (et le manger) : on demande.
+				for mv in ch:
+					if not _swap_on_arrival(mv).is_empty() and _swap_on_arrival(mv)["key"] == a["key"]:
+						jack_choice = {"move": mv, "swap": a}
+						_render_game()
+						return
 				_act(a)
 				return
 	var mine := _pawn_choices(ch, r)
@@ -2787,8 +2820,26 @@ func _on_pawn_clicked(s: int, i: int) -> void:
 func _on_target_clicked(key: String) -> void:
 	for a in _actions():
 		if a.get("key") == key:
+			# Valet +11 qui tombe sur un pion adverse qu'il pourrait aussi échanger : manger ou échanger ?
+			var sw := _swap_on_arrival(a)
+			if not sw.is_empty():
+				jack_choice = {"move": a, "swap": sw}
+				_render_game()
+				return
 			_act(a)
 			return
+
+
+## Valet +11 (option de la table) dont la case d'arrivée porte un pion qu'on peut aussi échanger avec ce Valet : cet
+## échange (sinon {}).
+func _swap_on_arrival(a: Dictionary) -> Dictionary:
+	if a.get("type") != "move" or D.rank_of(str(a.get("card", ""))) != "J" or game.is_empty():
+		return {}
+	for x in _choices():
+		if x.get("type") == "swap" and x.get("card") == a.get("card") and _ref(x["pawn"]) == _ref(a["pawn"]) \
+				and int(game["pawns"][int(x["with"][0])][int(x["with"][1])]) == int(a["to"]):
+			return x
+	return {}
 
 
 func _on_board_hover(pawn_ref: String, target_key: String) -> void:
@@ -2816,6 +2867,7 @@ func _act(a: Dictionary, confirmed := false) -> void:
 	sent_at = Time.get_ticks_msec()
 	sel_card = ""
 	sel_pawn = ""
+	jack_choice = {}
 	hover_pawn = ""
 	hover_target = ""
 	_render_game()
@@ -3129,9 +3181,10 @@ func _render_lobby() -> void:
 	opt_eats.set_pressed_no_signal(eats)
 	opt_blocked.select(0 if one_card else 1)
 	opt_deal.select(0 if five else 1)
+	opt_five.select(maxi(0, ["own", "any", "others"].find(str(o.get("fiveMove", "own")))))
 	opt_jokers.set_pressed_no_signal(bool(o.get("jokers", false)))
-	opt_swap_own.set_pressed_no_signal(bool(o.get("swapOwn", false)))
-	for c in [opt_eater, opt_eats, opt_blocked, opt_deal, opt_jokers, opt_swap_own]:
+	opt_jack_move.set_pressed_no_signal(bool(o.get("jackMove", false)))
+	for c in [opt_eater, opt_eats, opt_blocked, opt_deal, opt_five, opt_jokers, opt_jack_move]:
 		c.disabled = not host
 	opt_note.visible = not host
 
@@ -3591,9 +3644,18 @@ func _render_prompt() -> void:
 		else:
 			var ch := _choices()
 			var cn := D.card_name(sel_card)
-			if sel_pawn != "":
+			if not jack_choice.is_empty() and ch.any(func(x): return x.get("key") == jack_choice["move"]["key"]):
+				html = _gold(_t("Valet : avancer de 11 et manger ce pion, ou l'échanger avec lui ?"))
+				var mv_a: Dictionary = jack_choice["move"]
+				var sw_a: Dictionary = jack_choice["swap"]
+				btns.append([_t("Avancer de 11 et manger"), func(): _act(mv_a), true])
+				btns.append([_t("Échanger"), func(): _act(sw_a), false])
+			elif sel_pawn != "":
 				var sel := _pawn_choices(ch, sel_pawn)
-				if not sel.is_empty() and sel[0].get("type") == "swap":
+				var swaps := sel.any(func(x): return x.get("type") == "swap")
+				if swaps and sel.any(func(x): return x.get("type") == "move"):
+					html = _gold(_t("Valet : clique sur le pion à échanger")) + " " + _t("(cerclé de bleu), ou sur la case d'arrivée pour avancer de 11.")
+				elif swaps:
 					html = _gold(_t("Valet : clique sur le pion à échanger")) + " " + _t("(cerclé de bleu).")
 				elif not sel.is_empty() and sel[0].get("type") == "enter":
 					html = _gold(_t("{0} : clique sur ta case départ pour sortir un pion.", [cn]))
@@ -3603,6 +3665,8 @@ func _render_prompt() -> void:
 					html = _gold(_t("{0} : clique sur la case d'arrivée", [cn])) + " " + _t("(entrer dans la maison, ou passer devant et continuer).")
 				else:
 					html = _gold(_t("{0} : clique sur la case d'arrivée pour jouer ce pion", [cn])) + " " + _t("(ou choisis-en un autre).")
+			elif D.rank_of(sel_card) == "J" and ch.any(func(x): return x.get("type") == "move"):
+				html = _gold(_t("{0} : clique sur un de tes pions (qui brillent), puis sur le pion à échanger ou sur sa case d'arrivée (+11).", [cn]))
 			elif D.rank_of(sel_card) == "J":
 				html = _gold(_t("{0} : clique sur un de tes pions (qui brillent), puis sur le pion à échanger.", [cn]))
 			elif D.rank_of(sel_card) == "7":
@@ -3610,14 +3674,6 @@ func _render_prompt() -> void:
 			else:
 				html = _gold(_t("{0} — {1} : clique sur un pion qui brille.", [cn, D.power_text(sel_card)]))
 			html += " [color=#a4bdb0]%s[/color]" % _t("(reclique la carte pour changer)")
-			# Option de la table : échanger deux de ses propres pions (rien ne bouge, ça revient à passer).
-			for a in acts:
-				if a.get("card") == sel_card and _is_own_swap(a):
-					var own_a: Dictionary = a
-					if ch.is_empty():
-						html = _gold(_t("Valet : aucun autre pion à échanger.")) + " " + _t("Tu peux échanger deux de tes pions : rien ne bouge, ça revient à passer ton tour.")
-					btns.append([_t("Échanger deux de mes pions"), func(): _act(own_a), ch.is_empty()])
-					break
 		# Après un joker, on peut toujours garder ses cartes pour plus tard (sauf au milieu d'un 7).
 		if sv == null:
 			for a in acts:
@@ -3649,7 +3705,7 @@ func _render_marks() -> void:
 		if a.get("type") == "enter":
 			m["targets"].append({"key": a["key"], "owner": int(a["pawn"][0]), "idx": int(a["pawn"][1]), "pos": int(a["to"]), "label": "", "ghost": false})
 	if sel_card == "" and game.get("seven") == null and hover_card != "":
-		_pawns_of(_actions().filter(func(a): return a.get("card") == hover_card and a.get("type") != "discard" and not _is_own_swap(a)), m["hint"])
+		_pawns_of(_actions().filter(func(a): return a.get("card") == hover_card and a.get("type") != "discard"), m["hint"])
 	# Trajets montrés : ceux du pion survolé (aperçu : ses cases d'arrivée ne sont pas cliquables), sinon ceux
 	# du pion choisi. Chaque case traversée porte son nombre de pas, chaque case d'arrivée aussi (dans son cercle).
 	var shown := sel_pawn
@@ -3848,18 +3904,34 @@ func _autotest_step() -> void:
 		tour_busy = false
 		if not _is_my_turn():
 			return
-	# Règle de table « échanger ses propres pions » : la visite montre l'invite et le bouton du Valet, puis le joue.
-	if tour_dir != "" and not tour_done.has("valet-ses-pions"):
+	# Règle de table « le 5 » sur les pions des autres : la visite choisit le 5 (les pions qu'il peut avancer brillent).
+	if tour_dir != "" and not tour_done.has("cinq-autres"):
 		for x in acts:
-			if _is_own_swap(x):
+			if x.get("type") == "move" and D.rank_of(str(x.get("card", ""))) == "5" and int(x["pawn"][0]) != _seat():
 				tour_busy = true
 				_on_card_clicked(str(x["card"]))
-				await _tour_shot("valet-ses-pions")
-				var labels := []
-				for b in prompt_actions.get_children():
-					if b is Button:
-						labels.append((b as Button).text)
-				print("[autotest] Valet : invite « %s » ; boutons %s ; pions jouables %d" % [prompt_label.get_parsed_text(), labels, _choices().size()])
+				await _tour_shot("cinq-autres")
+				var owners := {}
+				for c in _choices():
+					owners[int(c["pawn"][0])] = true
+				print("[autotest] 5 : invite « %s » ; places des pions jouables %s" % [prompt_label.get_parsed_text(), owners.keys()])
+				tour_busy = false
+				if not _is_my_turn():
+					return
+				autotest_moves += 1
+				print("[autotest] coup %d : %s" % [autotest_moves, x.get("label", x.get("key"))])
+				_act(x)
+				return
+	# Règle de table « le Valet avance de 11 » : la visite choisit le Valet et le pion, montre l'invite, puis joue +11.
+	if tour_dir != "" and not tour_done.has("valet-11"):
+		for x in acts:
+			if x.get("type") == "move" and D.rank_of(str(x.get("card", ""))) == "J":
+				tour_busy = true
+				_on_card_clicked(str(x["card"]))
+				sel_pawn = _ref(x["pawn"])
+				_render_game()
+				await _tour_shot("valet-11")
+				print("[autotest] Valet +11 : invite « %s » ; cibles %d" % [prompt_label.get_parsed_text(), _pawn_choices(_choices(), sel_pawn).size()])
 				tour_busy = false
 				if not _is_my_turn():
 					return
@@ -4103,7 +4175,66 @@ func _tour_routes() -> void:
 			await _tour_mouse_at(board.pos_xy(seat, 0, int(a["to"])), false)
 	print("[autotest] survol de la case d'arrivée : %s" % hover_target)
 	await _tour_shot("19-survol-arrivee")
+	await _tour_valet_choice()
 	await _tour_joker()
+
+
+## Visite : option « le Valet avance de 11 ». Le +11 tombe pile sur un pion adverse que le Valet pourrait aussi
+## échanger : cliquer sa case d'arrivée demande « manger ou échanger ? » (deux boutons).
+func _tour_valet_choice() -> void:
+	var E = load("res://scripts/host/engine.gd")
+	var seat := maxi(_seat(), 0)
+	var st := 18 * seat
+	var pawns := []
+	var fr := []
+	for s in D.SEATS:
+		pawns.append([D.BASE, D.BASE, D.BASE, D.BASE])
+		fr.append([false, false, false, false])
+	pawns[seat] = [(st + 5) % D.TRACK, D.BASE, D.BASE, D.BASE]
+	pawns[(seat + 1) % D.SEATS] = [(st + 16) % D.TRACK, D.BASE, D.BASE, D.BASE] # adversaire pile 11 cases plus loin
+	var hand := ["JH", "2C"]
+	var hands := [[], [], [], []]
+	hands[seat] = hand
+	var state := {"phase": "play", "turn": seat, "seven": null, "replay": false, "hands": hands, "board": {"pawns": pawns, "fresh": fr}, "options": E.normalize_options({"jackMove": true})}
+	var was_jack := D.jack_move
+	D.jack_move = true
+	game["phase"] = "play"
+	game["turn"] = seat
+	game["seven"] = null
+	game["replay"] = false
+	game["pawns"] = pawns
+	game["fresh"] = fr
+	game["events"] = []
+	me["hand"] = hand
+	me["drawn"] = null
+	me["received"] = null
+	me["actions"] = E.legal_actions(state, seat)
+	busy = false
+	sent_act_version = -2
+	hover_pawn = ""
+	hover_target = ""
+	board.set_pawns(pawns, fr)
+	sel_card = ""
+	_on_card_clicked("JH")
+	sel_pawn = "%d.0" % seat
+	var mv := {}
+	for a in me["actions"]:
+		if a.get("type") == "move" and a.get("card") == "JH":
+			mv = a
+	# (la case d'arrivée porte un pion échangeable : le clic ouvre le choix, rien ne part au serveur)
+	if not mv.is_empty():
+		_on_target_clicked(str(mv["key"]))
+	var labels := []
+	for b in prompt_actions.get_children():
+		if b is Button:
+			labels.append((b as Button).text)
+	print("[autotest] Valet +11 sur un pion échangeable : invite « %s » ; boutons %s" % [prompt_label.get_parsed_text(), labels])
+	await get_tree().create_timer(0.5).timeout
+	await _tour_shot("20a-valet-manger-ou-echanger")
+	jack_choice = {}
+	sel_card = ""
+	sel_pawn = ""
+	D.jack_move = was_jack
 
 
 ## Visite : la variante avec jokers. Juste après un joker (ici : un pion sorti), la carte piochée est

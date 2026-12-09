@@ -62,7 +62,7 @@ Copy-Item itch\LISEZMOI.txt build\itch\
 ```
 
 ```powershell
-Compress-Archive -Path build\itch\* -DestinationPath build\Tock-1.4.1-windows.zip -Force
+Compress-Archive -Path build\itch\* -DestinationPath build\Tock-1.5.0-windows.zip -Force
 ```
 
 butler, l'outil d'envoi en ligne de commande d'itch.io, reste possible si l'envoi à la main devient pénible : il

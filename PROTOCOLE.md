@@ -15,7 +15,7 @@ Le « serveur » est le jeu qui héberge la partie (`godot/scripts/host/`), le �
 | `add_bot` / `clear_seat` | `seat` | Hôte, dans le salon : ajoute un bot (niveau moyen) ou libère une place. |
 | `swap_seats` | `a`, `b` (0 à 3) | Dans le salon : échange deux places (joueurs, bots ou place libre), par exemple pour changer d'équipe. Un joueur échange sa propre place ; l'hôte, deux places quelconques. |
 | `bot_level` | `seat`, `level: 'facile'\|'moyen'\|'fort'\|'expert'` | Hôte, dans le salon : niveau du bot de cette place. |
-| `options` | `options: {blockedHand: 'one'\|'all', sevenEatsTeam: bool, dealMode: 'classic'\|'five', jokers: bool, eater: '7'\|'K', swapOwn: bool}` | Hôte, dans le salon. `blockedHand: 'all'` (défaut) : un joueur bloqué défausse toute sa main seulement s'il ne peut plus jouer de la donne (aucun pion sur la piste), sinon une carte ; `'one'` : toujours une carte. `dealMode: 'classic'` (défaut) : 5, 4, 4 ; `'five'` : toujours 5 cartes (donnes 5, 5 puis 3). `jokers: true` : 2 jokers en plus dans le paquet (non par défaut). `eater: 'K'` (défaut) : le Roi mange tous les pions sur son passage (règle classique), le 7 ne mange qu'à l'arrivée ; `'7'` : variante de la table, c'est le 7 qui mange tout. `sevenEatsTeam` s'applique à la carte qui mange tout. `swapOwn: true` : le Valet peut aussi échanger deux de ses propres pions (non par défaut). |
+| `options` | `options: {blockedHand: 'one'\|'all', sevenEatsTeam: bool, dealMode: 'classic'\|'five', jokers: bool, eater: '7'\|'K', jackMove: bool, fiveMove: 'own'\|'any'\|'others'}` | Hôte, dans le salon. `blockedHand: 'all'` (défaut) : un joueur bloqué défausse toute sa main seulement s'il ne peut plus jouer de la donne (aucun pion sur la piste), sinon une carte ; `'one'` : toujours une carte. `dealMode: 'classic'` (défaut) : 5, 4, 4 ; `'five'` : toujours 5 cartes (donnes 5, 5 puis 3). `jokers: true` : 2 jokers en plus dans le paquet (non par défaut). `eater: 'K'` (défaut) : le Roi mange tous les pions sur son passage (règle classique), le 7 ne mange qu'à l'arrivée ; `'7'` : variante de la table, c'est le 7 qui mange tout. `sevenEatsTeam` s'applique à la carte qui mange tout. `swapOwn: true` : le Valet peut aussi échanger deux de ses propres pions (non par défaut). |
 | `replace_by_bot` | `seat` | Hôte, en cours de partie : un bot prend la place d'un autre joueur (absent, ou qui ne joue plus). Ce joueur la reprend s'il revient (`join`, reconnexion) ou avec `sit`. |
 | `start` | — | Hôte : lance la partie (les places vides deviennent des bots). Sert aussi pour la revanche. |
 | `to_lobby` | — | Hôte, partie terminée : retour au salon. |
@@ -42,7 +42,7 @@ Le « serveur » est le jeu qui héberge la partie (`godot/scripts/host/`), le �
 ```jsonc
 {
   "code": "K7QX2", "status": "lobby" | "playing" | "finished",
-  "options": { "blockedHand": "all", "sevenEatsTeam": true, "dealMode": "classic", "jokers": false, "eater": "7", "swapOwn": false },
+  "options": { "blockedHand": "all", "sevenEatsTeam": true, "dealMode": "classic", "jokers": false, "eater": "7", "jackMove": false, "fiveMove": "own" },
   "youAreHost": true, "yourSeat": 0,
   "seats": [ { "kind": "human" | "bot" | "empty", "name": "Ginette", "connected": true,
                "isYou": true, "isHost": true, "autopilot": false,

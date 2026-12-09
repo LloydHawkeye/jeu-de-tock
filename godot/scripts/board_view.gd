@@ -198,7 +198,7 @@ func set_center(card: String, seat: int, seven_left: int, tex: Texture2D) -> voi
 
 
 func _layout_center() -> void:
-	var xf := _xf()
+	var xf := _draw_xf() # (la carte suit le plateau quand il tremble)
 	var sc := xf.get_scale().x
 	var w := 92.0 * sc
 	_center_card.size = Vector2(w, w * 1.4)
@@ -290,6 +290,18 @@ func play(events: Array, final_pawns: Array, final_fresh: Array) -> bool:
 			var s := int(ev["pawn"][0])
 			var i := int(ev["pawn"][1])
 			var path: Array = ev["path"]
+			# Pions mangés, rangés par case : chacun est éjecté quand le pion passe sur lui (le Roi ou le 7 mange
+			# tout sur son passage), pas tous à la fin du déplacement.
+			var eaten := {}
+			while k + 1 < events.size() and str(events[k + 1].get("type", "")) == "capture":
+				k += 1
+				var c: Dictionary = events[k]
+				var cs := int(c["pawn"][0])
+				var ci := int(c["pawn"][1])
+				var q := int(c.get("from", D.BASE))
+				if not eaten.has(q):
+					eaten[q] = []
+				eaten[q].append({"s": cs, "i": ci, "to": base_xy(cs, ci)})
 			if int(ev["from"]) == D.BASE:
 				# Pion sorti : il bondit de l'enclos et retombe lourdement sur sa case départ.
 				_steps.append({"tracks": [{"s": s, "i": i, "to": pos_xy(s, i, int(path[-1]))}], "dur": 0.42, "lift": 0.45,
@@ -301,19 +313,19 @@ func play(events: Array, final_pawns: Array, final_fresh: Array) -> bool:
 					var dur := HOP_TIME * clampf(prev.distance_to(to) / 50.0, 1.0, 2.0)
 					_steps.append({"tracks": [{"s": s, "i": i, "to": to}], "dur": dur, "lift": 0.28, "sfx": "hop"})
 					prev = to
+					if eaten.has(int(p)):
+						_steps.append({"tracks": eaten[int(p)], "dur": 0.56, "lift": 0.35, "impact": true, "sfx": "capture"})
+						eaten.erase(int(p))
 				# Pion rentré : un petit carillon quand il se pose dans sa maison.
 				if not path.is_empty() and D.is_home(int(path[-1])):
 					_steps[-1]["end_sfx"] = "home"
 					_steps[-1]["end_fx"] = "home"
 					# Les quatre pions de ce joueur sont rentrés : grande gerbe.
 					_steps[-1]["full"] = s < final_pawns.size() and (final_pawns[s] as Array).all(func(q): return D.is_home(int(q)))
+			# Le reste : pion mangé à la sortie (sur la case départ), ou hors du chemin.
 			var tracks := []
-			while k + 1 < events.size() and str(events[k + 1].get("type", "")) == "capture":
-				k += 1
-				var c: Dictionary = events[k]
-				var cs := int(c["pawn"][0])
-				var ci := int(c["pawn"][1])
-				tracks.append({"s": cs, "i": ci, "to": base_xy(cs, ci)})
+			for q in eaten:
+				tracks.append_array(eaten[q])
 			if not tracks.is_empty():
 				_steps.append({"tracks": tracks, "dur": 0.56, "lift": 0.35, "impact": true, "sfx": "capture"})
 		elif t == "capture":
@@ -344,6 +356,7 @@ func finish_animation() -> void:
 	_pops.clear()
 	_shake = 0.0
 	_shake_off = Vector2.ZERO
+	_layout_center()
 	_freeze = 0.0
 	_step_started = false
 	set_pawns(_final_pawns, _final_fresh)
@@ -412,6 +425,7 @@ func _process(delta: float) -> void:
 		# Le plateau tremble de moins en moins.
 		_shake = maxf(0.0, _shake - delta)
 		_shake_off = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * SHAKE_PX * (_shake / SHAKE_TIME)
+		_layout_center()
 		redraw = true
 	if not _pops.is_empty():
 		for k in _pops.keys():
