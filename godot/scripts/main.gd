@@ -27,6 +27,8 @@ const LEAVE_MS := 4000 # « Quitter » sans réponse de l'hôte : on part quand 
 const REPLACE_AFTER_MS := 45000 # l'hôte peut remplacer par un bot un joueur attendu depuis ce temps
 const CardView = preload("res://scripts/card_view.gd")
 const SoundFx = preload("res://scripts/sound.gd")
+const DiscordPresence = preload("res://scripts/discord.gd")
+const Tuto = preload("res://scripts/tutorial.gd")
 const Credits = preload("res://scripts/credits.gd")
 const Journal = preload("res://scripts/journal.gd")
 
@@ -119,7 +121,11 @@ var online_public := true # partie en ligne à créer : publique (par défaut, d
 var online_busy := false # recherche ou création d'une partie en ligne en cours
 var online_info := "" # ce qui est en cours (« Recherche de la partie… »)
 var online_ad_pending := false # partie en ligne demandée : l'annoncer dès que son code est connu
-var fullscreen := false
+## Affichage : "windowed" (fenêtré), "borderless" (plein écran sans bordure), "fullscreen" (plein écran exclusif).
+var display_mode := "windowed"
+## Dernier plein écran choisi : F11 bascule entre lui et le fenêtré.
+var full_mode := "borderless"
+const DISPLAY_MODES := ["windowed", "borderless", "fullscreen"]
 var volume := 70 # volume des sons (%), 70 au premier lancement ; 0 : coupé
 var lang := "" # langue de l'interface ("fr", "en") ; vide : celle du système
 var rules_panel: PanelContainer
@@ -132,13 +138,33 @@ var opt_volume: HSlider
 var opt_volume_text: Label
 var volume_preview_ms := 0 # dernier son d'essai du réglage du volume
 var opt_cards: OptionButton
-var opt_full: CheckButton
+var opt_display: OptionButton
+var opt_colorblind: CheckButton
+var colorblind := false
+var opt_discord: CheckButton
+var discord_on := true # activité Discord (« Joue à Tock! »)
+var discord: Node
+var discord_at := 0
+var discord_key := ""
+var discord_since := 0
+# Tutoriel : pages de présentation, puis partie d'initiation contre 3 bots faciles, avec des conseils (tutorial.gd).
+var tuto := false # la partie en cours est la partie d'initiation
+var tuto_setup := false # salon du tutoriel créé : il reste à asseoir les bots et lancer la partie
+var tuto_seen := {}
+var tuto_tip := "" # conseil affiché
+var tuto_page := 0
+var tuto_overlay: Control
+var tuto_page_box: VBoxContainer
+var tuto_box: PanelContainer # conseil, à gauche du plateau
+var tuto_title: Label
+var tuto_text: RichTextLabel
 var card_size := 1 # taille des cartes de la main : indice dans CARD_SIZES
 var card_scale := HAND_ZOOM # taille des cartes de la main (×1,3 pour un écran de 800 de haut, plus sur un écran plus haut)
 
 # --- test automatique
 var autotest := false
 var autotest_host := false
+var autotest_tuto := false # --tuto : pages du tutoriel puis partie d'initiation
 var autotest_table := {} # --table=eater=K,jackMove=true : règles de la table posées avant de lancer la partie
 
 ## Rappel « c'est ton tour » (voir _check_nudge) : premier rappel nudge_first_ms après le début de mon tour,
@@ -280,6 +306,9 @@ func _ready() -> void:
 	sound = SoundFx.new()
 	sound.volume = volume / 100.0
 	add_child(sound)
+	discord = DiscordPresence.new()
+	discord.enabled = discord_on and not autotest
+	add_child(discord)
 	_build_ui()
 	Net.connected.connect(_on_connected)
 	Net.disconnected.connect(_on_disconnected)
@@ -294,8 +323,10 @@ func _ready() -> void:
 	_render_conn()
 	_render_online()
 	_index_card_images()
-	if fullscreen and not autotest:
-		_set_fullscreen(true)
+	if colorblind:
+		_set_colorblind(true)
+	if display_mode != "windowed" and not autotest:
+		_set_display(display_mode)
 	if autotest:
 		if autotest_soak > 0:
 			get_tree().create_timer(autotest_soak, true, false, true).timeout.connect(func(): _autotest_finish(0, "endurance : %d partie(s), %d coups" % [autotest_games, autotest_moves]))
@@ -331,6 +362,13 @@ func _ready() -> void:
 		# Comme un joueur : tape le code dans « Jouer en ligne » puis clique sur « Rejoindre ».
 		online_code.text = autotest_online_join
 		_on_join_online()
+	elif autotest and autotest_tuto:
+		_show_tutorial()
+		for k in Tuto.pages(L.lang).size():
+			tuto_page = k
+			_fill_tuto_page()
+			await _tour_shot("tuto-page-%d" % (k + 1))
+		_start_tuto_game()
 	elif autotest and autotest_host:
 		_on_host()
 	elif autotest and autotest_invite != "":
@@ -418,6 +456,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(_delta: float) -> void:
 	_check_answer()
+	if Time.get_ticks_msec() >= discord_at:
+		discord_at = Time.get_ticks_msec() + 1000
+		_update_discord()
 	if not pending.is_empty():
 		var eos := Net.url.begins_with(Net.EOS_SCHEME)
 		# En ligne, la connexion passe parfois par le relais d'Epic : elle peut prendre un peu plus de temps.
@@ -521,11 +562,17 @@ func _place_table_rules() -> void:
 	var left: float = board.global_position.x # du bord de l'écran au bord gauche du contrôle du plateau
 	var free: float = left + (board.size.x - minf(board.size.x, board.size.y)) / 2.0
 	var w := minf(free - 24.0, 250.0)
-	table_rules.visible = w >= 170.0
+	table_rules.visible = w >= 170.0 and not tuto
 	if table_rules.visible:
 		table_rules.position = Vector2(12.0 - left, 8.0)
 		table_rules.size = Vector2(w, 0)
 		table_rules.custom_minimum_size = Vector2(w, 0)
+	# Conseil du tutoriel : à la place du rappel des règles (par-dessus le bord du plateau s'il manque de place).
+	if tuto_box != null and tuto_box.visible:
+		var tw := maxf(w, 230.0)
+		tuto_box.position = Vector2(12.0 - left, 8.0)
+		tuto_box.size = Vector2(tw, 0)
+		tuto_box.custom_minimum_size = Vector2(tw, 0)
 
 
 ## Bandeau du joueur absent (d'abord celui qu'on attend) : ce qui se passe, et le bouton de l'hôte pour débloquer la table.
@@ -640,7 +687,15 @@ func _load_config() -> void:
 		if server_url == OLD_DEFAULT_SERVER:
 			server_url = DEFAULT_SERVER
 		local_open = bool(cfg.get_value("tock", "local_open", false))
-		fullscreen = bool(cfg.get_value("tock", "fullscreen", false))
+		# Avant la 1.6 : plein écran oui ou non (c'était le plein écran sans bordure).
+		display_mode = str(cfg.get_value("tock", "display", "borderless" if bool(cfg.get_value("tock", "fullscreen", false)) else "windowed"))
+		if not display_mode in DISPLAY_MODES:
+			display_mode = "windowed"
+		full_mode = str(cfg.get_value("tock", "full_mode", "borderless"))
+		colorblind = bool(cfg.get_value("tock", "colorblind", false))
+		discord_on = bool(cfg.get_value("tock", "discord", true))
+		if not full_mode in ["borderless", "fullscreen"]:
+			full_mode = "borderless"
 		# Avant la 1.4 : son activé ou coupé. Coupé, il le reste (volume 0) ; sinon, réglage par défaut.
 		volume = clampi(int(cfg.get_value("tock", "volume", 70 if bool(cfg.get_value("tock", "sound", true)) else 0)), 0, 100)
 		lang = str(cfg.get_value("tock", "lang", ""))
@@ -698,7 +753,11 @@ func _save_config() -> void:
 	cfg.set_value("tock", "name", player_name)
 	cfg.set_value("tock", "server", server_url)
 	cfg.set_value("tock", "local_open", local_open)
-	cfg.set_value("tock", "fullscreen", fullscreen)
+	cfg.set_value("tock", "display", display_mode)
+	cfg.set_value("tock", "full_mode", full_mode)
+	cfg.set_value("tock", "colorblind", colorblind)
+	cfg.set_value("tock", "discord", discord_on)
+	cfg.set_value("tock", "fullscreen", display_mode != "windowed") # pour une version plus ancienne du jeu
 	cfg.set_value("tock", "volume", volume)
 	cfg.set_value("tock", "sound", volume > 0) # pour une version plus ancienne du jeu
 	cfg.set_value("tock", "lang", lang)
@@ -727,6 +786,10 @@ func _parse_args() -> void:
 			tour_dir = a.substr(7)
 		elif a.begins_with("--lang="):
 			lang = a.substr(7)
+		elif a == "--tuto":
+			autotest_tuto = true
+		elif a == "--colorblind":
+			colorblind = true
 		elif a.begins_with("--nudge-ms="):
 			nudge_first_ms = maxi(1000, int(a.substr(11)))
 			nudge_repeat_ms = nudge_first_ms
@@ -1149,6 +1212,9 @@ func _build_home() -> Control:
 	gs.add_child(games_box)
 
 	var foot := HBoxContainer.new()
+	var learn := _button("Apprendre à jouer", _show_tutorial, true)
+	learn.tooltip_text = "Découvrir le jeu en quelques pages, puis une partie d'initiation contre 3 bots faciles, avec des conseils."
+	foot.add_child(learn)
 	foot.add_child(_button("Règles du jeu", _show_rules))
 	foot.add_child(_button("Options", _show_options))
 	foot.add_child(_button("Crédits", func(): _show_credits()))
@@ -1448,6 +1514,34 @@ func _build_game() -> Control:
 	table_rules_text.add_theme_constant_override("line_separation", 4)
 	trv.add_child(table_rules_text)
 	board.add_child(table_rules)
+	tuto_box = PanelContainer.new()
+	tuto_box.visible = false
+	var tsb := _window_style()
+	tsb.set_content_margin_all(12)
+	tuto_box.add_theme_stylebox_override("panel", tsb)
+	var tbv := VBoxContainer.new()
+	tbv.add_theme_constant_override("separation", 8)
+	tuto_box.add_child(tbv)
+	tbv.add_child(_label("CONSEIL", 12, D.MUTED))
+	tuto_title = _label("", 16, D.GOLD_LIGHT)
+	tuto_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	tuto_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tbv.add_child(tuto_title)
+	tuto_text = RichTextLabel.new()
+	tuto_text.bbcode_enabled = true
+	tuto_text.fit_content = true
+	tuto_text.scroll_active = false
+	tuto_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tuto_text.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	for k in ["normal_font_size", "bold_font_size"]:
+		tuto_text.add_theme_font_size_override(k, 14)
+	tbv.add_child(tuto_text)
+	tbv.add_child(_button("Compris", func():
+		tuto_seen[tuto_tip] = true
+		tuto_tip = ""
+		_update_tuto()))
+	board.add_child(tuto_box)
+	tuto_box.minimum_size_changed.connect(func(): tuto_box.reset_size())
 	board.item_rect_changed.connect(_place_table_rules)
 	# Le texte se replie à la largeur du cadre : sa hauteur diminue alors, et le cadre (posé librement, hors
 	# conteneur) ne rétrécit pas de lui-même. Sans cela, il restait étiré jusqu'en bas de l'écran.
@@ -1756,12 +1850,32 @@ func _build_options_overlay() -> void:
 		_save_config()
 		_fit_scale())
 	grid.add_child(opt_cards)
-	grid.add_child(_label("Plein écran", 16))
-	opt_full = CheckButton.new()
-	opt_full.toggled.connect(func(on):
-		if on != fullscreen:
-			_toggle_fullscreen())
-	grid.add_child(opt_full)
+	grid.add_child(_label("Affichage", 16))
+	opt_display = OptionButton.new()
+	opt_display.add_item("Fenêtré")
+	opt_display.add_item("Plein écran sans bordure")
+	opt_display.add_item("Plein écran")
+	opt_display.tooltip_text = "Plein écran sans bordure : passer d'une fenêtre à l'autre sans attendre.\nPlein écran : l'écran est réservé au jeu.\nF11 ou Alt+Entrée : basculer entre fenêtré et plein écran."
+	opt_display.item_selected.connect(func(idx):
+		_set_display(DISPLAY_MODES[idx])
+		_save_config())
+	grid.add_child(opt_display)
+	grid.add_child(_label("Mode daltonien", 16))
+	opt_colorblind = CheckButton.new()
+	opt_colorblind.tooltip_text = "Couleurs plus faciles à distinguer, et un symbole par joueur sur les pions :\nRouge ▲, Bleu ■, Jaune ●, Vert ◆."
+	opt_colorblind.toggled.connect(func(on):
+		_set_colorblind(on)
+		_save_config())
+	grid.add_child(opt_colorblind)
+	grid.add_child(_label("Montrer ma partie sur Discord", 16))
+	opt_discord = CheckButton.new()
+	opt_discord.tooltip_text = "Tes amis Discord voient « Joue à Tock! » et où en est ta partie (jamais ton nom ni le code de la partie).\nDiscord doit être ouvert sur cet ordinateur."
+	opt_discord.toggled.connect(func(on):
+		discord_on = on
+		discord.set_enabled(on)
+		discord_at = 0
+		_save_config())
+	grid.add_child(opt_discord)
 	add_child(options_overlay)
 
 
@@ -1770,7 +1884,9 @@ func _show_options() -> void:
 	opt_volume.set_value_no_signal(volume)
 	_set_volume(volume)
 	opt_cards.select(card_size)
-	opt_full.set_pressed_no_signal(fullscreen)
+	opt_display.select(DISPLAY_MODES.find(display_mode))
+	opt_colorblind.set_pressed_no_signal(colorblind)
+	opt_discord.set_pressed_no_signal(discord_on)
 	options_overlay.visible = true
 
 
@@ -2139,6 +2255,7 @@ func _process_queue() -> void:
 			if sv[s].get("autopilotIn") != null:
 				autopilot_at[s] = int(msg["at"]) + int(sv[s]["autopilotIn"])
 		_check_online_ad()
+		_check_tuto_setup()
 		D.eater = "7" if str(room.get("options", {}).get("eater", "K")) == "7" else "K" # le Roi (règle classique) ou le 7 mange tout
 		D.jack_move = bool(room.get("options", {}).get("jackMove", false)) # le Valet peut aussi avancer de 11
 		D.five_move = str(room.get("options", {}).get("fiveMove", "own")) # le 5 : ses pions, tous, ou ceux des autres
@@ -2712,17 +2829,211 @@ func _copy_text(text: String, what: String) -> void:
 
 
 func _toggle_fullscreen() -> void:
-	_set_fullscreen(not fullscreen)
+	_set_display(full_mode if display_mode == "windowed" else "windowed")
 	_save_config()
 
 
-func _set_fullscreen(on: bool) -> void:
-	fullscreen = on
+# ---------------------------------------------------------------------------- tutoriel
+## « Apprendre à jouer » : les pages de présentation, puis la partie d'initiation.
+func _show_tutorial() -> void:
+	if tuto_overlay == null:
+		tuto_overlay = _overlay_base()
+		var cc := CenterContainer.new()
+		cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+		tuto_overlay.add_child(cc)
+		var p := PanelContainer.new()
+		p.custom_minimum_size = Vector2(620, 0)
+		p.add_theme_stylebox_override("panel", _window_style())
+		cc.add_child(p)
+		tuto_page_box = VBoxContainer.new()
+		tuto_page_box.add_theme_constant_override("separation", 14)
+		p.add_child(tuto_page_box)
+		add_child(tuto_overlay)
+	tuto_page = 0
+	_fill_tuto_page()
+	tuto_overlay.visible = true
+
+
+func _fill_tuto_page() -> void:
+	_clear(tuto_page_box)
+	var pages := Tuto.pages(L.lang)
+	tuto_page = clampi(tuto_page, 0, pages.size() - 1)
+	var pg: Dictionary = pages[tuto_page]
+	var head := HBoxContainer.new()
+	tuto_page_box.add_child(head)
+	var t := _label(str(pg["title"]), 22, D.GOLD_LIGHT)
+	t.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	head.add_child(t)
+	head.add_child(_spacer())
+	var n := _label("%d / %d" % [tuto_page + 1, pages.size()], 14, D.MUTED)
+	n.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	head.add_child(n)
+	if not (pg["cards"] as Array).is_empty():
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 12)
+		tuto_page_box.add_child(row)
+		for card in pg["cards"]:
+			var cv = CardView.new()
+			cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			cv.custom_minimum_size = Vector2(96, 134)
+			cv.setup(str(card), _texture_for(str(card)))
+			cv.tooltip_text = ""
+			row.add_child(cv)
+	var txt := RichTextLabel.new()
+	txt.bbcode_enabled = true
+	txt.fit_content = true
+	txt.scroll_active = false
+	txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	txt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	txt.custom_minimum_size = Vector2(580, 0)
+	for k in ["normal_font_size", "bold_font_size"]:
+		txt.add_theme_font_size_override(k, 16)
+	txt.add_theme_constant_override("line_separation", 4)
+	txt.text = str(pg["text"])
+	tuto_page_box.add_child(txt)
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 10)
+	tuto_page_box.add_child(foot)
+	foot.add_child(_button("Fermer", func(): tuto_overlay.visible = false))
+	foot.add_child(_spacer())
+	if tuto_page > 0:
+		foot.add_child(_button("Précédent", func():
+			tuto_page -= 1
+			_fill_tuto_page()))
+	if tuto_page < pages.size() - 1:
+		foot.add_child(_button("Suivant", func():
+			tuto_page += 1
+			_fill_tuto_page(), true))
+	else:
+		foot.add_child(_button("Jouer la partie d'initiation", _start_tuto_game, true))
+
+
+## Partie d'initiation : un salon sur ce jeu (pas ouvert au réseau), 3 bots faciles, règles par défaut.
+func _start_tuto_game() -> void:
+	tuto_overlay.visible = false
+	if not room.is_empty():
+		_toast(_t("Quitte d'abord la partie en cours."), true)
+		return
+	if not Host.is_running() and Host.start(Host.preferred_port, false) != OK:
+		_toast(_t("Impossible d'héberger : aucun port libre entre {0} et {1}.", [Host.preferred_port, Host.preferred_port + Host.PORT_TRIES - 1]), true)
+		return
+	tuto = true
+	tuto_setup = true
+	tuto_seen = {}
+	tuto_tip = ""
+	var n := player_name.strip_edges()
+	_send_to(Host.local_ws_url(), {"t": "create", "name": n if n != "" else _t("Toi")})
+
+
+## Le salon du tutoriel est là : 3 bots faciles, puis la partie commence.
+func _check_tuto_setup() -> void:
+	if room.is_empty():
+		if tuto and not tuto_setup:
+			tuto = false # partie d'initiation quittée
+		return
+	if not tuto_setup or room.get("status") != "lobby" or not room.get("youAreHost", false):
+		return
+	tuto_setup = false
+	for s in [1, 2, 3]:
+		Net.send_msg({"t": "add_bot", "seat": s})
+		Net.send_msg({"t": "bot_level", "seat": s, "level": "facile"})
+	Net.send_msg({"t": "start"})
+
+
+## Conseil du moment (partie d'initiation) : le premier qui s'applique et n'a pas encore été lu.
+func _update_tuto() -> void:
+	if tuto_box == null:
+		return
+	if not tuto or game.is_empty():
+		tuto_box.visible = false
+		return
+	if tuto_tip == "":
+		tuto_tip = Tuto.next_tip(game, me, _seat(), _is_my_turn(), _actions(), tuto_seen)
+	tuto_box.visible = tuto_tip != ""
+	if tuto_box.visible:
+		var tp := Tuto.tip(L.lang, tuto_tip)
+		tuto_title.text = tp[0]
+		tuto_text.text = tp[1]
+		if autotest:
+			# Test : chaque conseil est capturé (visite) puis lu, comme si le joueur cliquait sur « Compris ».
+			var id := tuto_tip
+			print("[autotest] conseil : ", id)
+			_tuto_autotest_read.call_deferred(id)
+	_place_table_rules()
+
+
+func _tuto_autotest_read(id: String) -> void:
+	await _tour_shot("tuto-conseil-" + id)
+	if tuto_tip == id:
+		tuto_seen[id] = true
+		tuto_tip = ""
+		_update_tuto()
+
+
+## Activité Discord : écran (menu, salon, partie), type de partie, donne et pions rentrés de l'équipe, nombre de
+## joueurs humains. Ni nom ni code de partie. Discord n'en reçoit une nouvelle que si elle a changé.
+func _update_discord() -> void:
+	if discord == null or not discord.enabled:
+		return
+	# « Joue à Tock! » vient du nom de l'application Discord. En partie : la donne et les pions rentrés de l'équipe.
+	var details := _t("Dans le menu")
+	var state := ""
+	if screen == "lobby" and not room.is_empty():
+		details = _t("Au salon")
+	elif screen == "game" and not game.is_empty():
+		details = _t("Donne n°{0}", [int(game.get("dealNo", 1))])
+		if room.get("status") == "finished" or game.get("phase") == "over":
+			state = _t("Partie terminée")
+		else:
+			var s := _seat()
+			var home := 0
+			for t in ([s, (s + 2) % 4] if s >= 0 else []):
+				for p in game["pawns"][t]:
+					if int(p) >= D.HOME:
+						home += 1
+			state = _t("{0}/8 pions rentrés", [home])
+	var since_key := screen + "|" + str(room.get("code", ""))
+	if since_key != discord_key:
+		discord_key = since_key
+		discord_since = int(Time.get_unix_time_from_system())
+	var a := {
+		"type": 0,
+		"details": details,
+		"timestamps": {"start": discord_since},
+		"assets": {"large_image": DiscordPresence.LARGE_IMAGE, "large_text": DiscordPresence.GAME_NAME},
+	}
+	if state != "":
+		a["state"] = state
+	if DiscordPresence.GAME_URL != "":
+		a["buttons"] = [{"label": _t("Télécharger Tock!"), "url": DiscordPresence.GAME_URL}]
+	discord.set_activity(a)
+
+
+## Mode daltonien : autres couleurs des joueurs et symboles (pions, étiquettes, liste des joueurs, journal).
+func _set_colorblind(on: bool) -> void:
+	colorblind = on
+	D.set_colorblind(on)
+	if board != null:
+		board.queue_redraw()
+	if not room.is_empty():
+		_render()
+
+
+## Fenêtré, plein écran sans bordure (une fenêtre de la taille de l'écran) ou plein écran exclusif.
+func _set_display(mode: String) -> void:
+	display_mode = mode
+	if mode != "windowed":
+		full_mode = mode
 	if DisplayServer.get_name() != "headless":
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
-	# Plein écran : dans les options (et touche F11).
-	if opt_full != null:
-		opt_full.set_pressed_no_signal(on)
+		var wm := DisplayServer.WINDOW_MODE_WINDOWED
+		if mode == "borderless":
+			wm = DisplayServer.WINDOW_MODE_FULLSCREEN
+		elif mode == "fullscreen":
+			wm = DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+		DisplayServer.window_set_mode(wm)
+	if opt_display != null:
+		opt_display.select(DISPLAY_MODES.find(mode))
 
 
 ## Quitte la partie (ou le salon). Sans connexion (l'hôte a fermé son jeu…), on la quitte de notre côté.
@@ -3078,7 +3389,7 @@ static func _short_host(url: String) -> String:
 ## version). On ne le redessine alors pas : un état reçu pendant un clic (un autre joueur qui donne sa carte,
 ## par exemple) ne détruit plus le bouton entre l'appui et le relâchement, ce qui faisait perdre le clic.
 func _same_sig(node: Node, sig: String) -> bool:
-	sig = L.lang + "|" + sig # langue changée en cours de partie : tout est redessiné (cartes, boutons)
+	sig = L.lang + "|" + str(D.colorblind) + "|" + sig # langue changée en cours de partie : tout est redessiné (cartes, boutons)
 	if node.get_child_count() > 0 and str(node.get_meta("sig", "")) == sig:
 		return true
 	node.set_meta("sig", sig)
@@ -3114,7 +3425,7 @@ func _render_seats(seats: Array, host: bool) -> void:
 		panel.add_child(v)
 		var top := HBoxContainer.new()
 		v.add_child(top)
-		top.add_child(_label("● " + _t(D.SEAT_NAMES[s]), 15, col))
+		top.add_child(_label(D.seat_mark(s) + " " + _t(D.SEAT_NAMES[s]), 15, col))
 		top.add_child(_spacer())
 		top.add_child(_label(_t("Équipe {0}", [_t(D.TEAM_NAMES[D.team_of(s)])]), 12, D.MUTED))
 		var btns := HBoxContainer.new()
@@ -3268,6 +3579,7 @@ func _render_game() -> void:
 		return
 	game_code.text = str(room.get("code", ""))
 	_fill_table_rules()
+	_update_tuto()
 	game_deal.text = _t("Donne n°{0} · {1} cartes", [_int(game.get("dealNo")), _int(game.get("cardsThisDeal"))])
 	var seats: Array = room.get("seats", [])
 	var names := []
@@ -3330,7 +3642,7 @@ func _render_players() -> void:
 			var h := HBoxContainer.new()
 			h.add_theme_constant_override("separation", 8)
 			row.add_child(h)
-			var dot := _label("●", 16, D.SEAT_MAIN[s])
+			var dot := _label(D.seat_mark(s), 16, D.SEAT_MAIN[s])
 			dot.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			h.add_child(dot)
 			var col := VBoxContainer.new()
@@ -3384,7 +3696,7 @@ func _render_log() -> void:
 		if seat == null:
 			lines.append("[i][color=#a4bdb0]%s[/color][/i]" % txt)
 		else:
-			lines.append("[color=#%s]▌[/color] %s" % [Color(D.SEAT_MAIN[int(seat)]).to_html(false), txt])
+			lines.append("[color=#%s]%s[/color] %s" % [Color(D.SEAT_MAIN[int(seat)]).to_html(false), D.seat_mark(int(seat)) if D.colorblind else "▌", txt])
 	log_text.text = "\n".join(PackedStringArray(lines))
 
 
@@ -3819,6 +4131,8 @@ func _autotest_step() -> void:
 	if room.is_empty() or finishing or tour_busy:
 		return
 	if room.get("status") == "lobby":
+		if tuto:
+			return # partie d'initiation : _check_tuto_setup assoit les bots et la lance
 		if autotest_online_join != "" and tour_dir != "" and not tour_done.has("2c-salon-invite"):
 			tour_busy = true
 			await get_tree().create_timer(0.5).timeout
@@ -4001,9 +4315,9 @@ func _soak_stats() -> void:
 		await get_tree().create_timer(30.0, true, false, true).timeout
 		if "--force-renew" in OS.get_cmdline_user_args():
 			Online._on_logged_out() # comme si Epic avait coupé la connexion : elle doit se renouveler sans gêner la partie
-		print("[endurance] %d s, %d partie(s), %d coups, mémoire %.1f Mo, objets %d, nœuds %d, orphelins %d, ressources %d, pairs fermés %d, connecté %s" % [(Time.get_ticks_msec() - t0) / 1000, autotest_games, autotest_moves,
+		print("[endurance] %d s, %d partie(s), %d coups, mémoire %.1f Mo, objets %d, nœuds %d, orphelins %d, ressources %d, connecté %s" % [(Time.get_ticks_msec() - t0) / 1000, autotest_games, autotest_moves,
 			Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, Performance.get_monitor(Performance.OBJECT_COUNT), Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
-			Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT), Online._retired.size(), "oui" if connected else "non"])
+			Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT), "oui" if connected else "non"])
 
 
 ## Test --leave-lobby : 3 s après « Quitter », on doit être à l'accueil, sans salon fantôme.

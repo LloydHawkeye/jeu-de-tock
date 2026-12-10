@@ -15,9 +15,32 @@ const HOME := 100
 
 const SEAT_NAMES := ["Rouge", "Bleu", "Jaune", "Vert"]
 const TEAM_NAMES := ["Rouge & Jaune", "Bleu & Vert"]
-const SEAT_MAIN := [Color("#e5484d"), Color("#3b82f6"), Color("#f5c211"), Color("#22b067")]
-const SEAT_LIGHT := [Color("#ff9a9c"), Color("#9cc3ff"), Color("#ffe58a"), Color("#86e8b4")]
-const SEAT_DARK := [Color("#7f1a1f"), Color("#1b3a86"), Color("#7c5f00"), Color("#0c5530")]
+const NORMAL_MAIN := [Color("#e5484d"), Color("#3b82f6"), Color("#f5c211"), Color("#22b067")]
+const NORMAL_LIGHT := [Color("#ff9a9c"), Color("#9cc3ff"), Color("#ffe58a"), Color("#86e8b4")]
+const NORMAL_DARK := [Color("#7f1a1f"), Color("#1b3a86"), Color("#7c5f00"), Color("#0c5530")]
+## Mode daltonien : couleurs de la palette d'Okabe et Ito (vermillon, bleu, jaune, vert bleuté), séparées aussi par leur
+## clarté, et un symbole par couleur sur les pions et partout où la couleur désigne un joueur.
+const CB_MAIN := [Color("#e0601a"), Color("#0a72c0"), Color("#f2e143"), Color("#12a37a")]
+const CB_LIGHT := [Color("#ffb07a"), Color("#8fc4f0"), Color("#fff3a0"), Color("#7fe0c2")]
+const CB_DARK := [Color("#7a3000"), Color("#033b66"), Color("#7d7200"), Color("#04523c")]
+## Symboles : Rouge ▲, Bleu ■, Jaune ●, Vert ◆.
+const SEAT_SYMBOLS := ["▲", "■", "●", "◆"]
+static var colorblind := false
+static var SEAT_MAIN: Array = NORMAL_MAIN
+static var SEAT_LIGHT: Array = NORMAL_LIGHT
+static var SEAT_DARK: Array = NORMAL_DARK
+
+
+static func set_colorblind(on: bool) -> void:
+	colorblind = on
+	SEAT_MAIN = CB_MAIN if on else NORMAL_MAIN
+	SEAT_LIGHT = CB_LIGHT if on else NORMAL_LIGHT
+	SEAT_DARK = CB_DARK if on else NORMAL_DARK
+
+
+## Marque d'un joueur dans les textes : un rond, ou son symbole en mode daltonien.
+static func seat_mark(s: int) -> String:
+	return SEAT_SYMBOLS[s] if colorblind else "●"
 
 const GOLD := Color("#f3c44f")
 const GOLD_LIGHT := Color("#ffdf8a")

@@ -78,9 +78,6 @@ var _connect_fails := 0 # connexions P2P à l'hôte ratées de suite
 var debug_mute_until := 0 # tests : rien n'est ni lu ni envoyé jusque-là (connexion muette)
 
 var _platform_ok := false
-## Pairs P2P fermés, gardés jusqu'à la sortie du jeu : l'extension garde un simple pointeur vers chaque pair jusqu'à
-## ses derniers rappels (fermeture des connexions), qui arrivent après. Libéré plus tôt, le jeu planterait.
-var _retired: Array = []
 var _cache_dir := "user://eosg-cache"
 var _quitting := false
 
@@ -451,7 +448,7 @@ func _ad_info() -> Dictionary:
 	return {
 		"VER": VERSION,
 		"CODE": ad_code,
-		"PUB": 1 if ad_public else 0, # nombres, pas de booléens : EOS les rend en nombres
+		"PUB": 1 if ad_public else 0, # nombres, pas de booléens : EOSG 2 (jeu 1.5) rend les booléens en nombres
 		"HOST": hc.name if hc != null else "",
 		"PLAYERS": humans,
 		"STATUS": str(room.status),
@@ -633,13 +630,13 @@ func client_close() -> void:
 	_retire(p)
 
 
-## Ferme un pair P2P et le garde en vie (voir _retired).
+## Ferme un pair P2P. Depuis EOSG 3, la fermeture le retire tout de suite de l'extension : il peut être libéré
+## (avant, elle gardait un pointeur vers lui jusqu'à ses derniers rappels, et il fallait le garder jusqu'à la sortie).
 func _retire(p: MultiplayerPeer) -> void:
 	if p == null:
 		return
 	if p.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED:
 		p.close()
-	_retired.append(p)
 
 
 func client_is_open() -> bool:

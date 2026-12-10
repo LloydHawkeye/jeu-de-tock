@@ -767,6 +767,8 @@ func _draw() -> void:
 			draw_circle(p, HOLE_R + 5.0, D.SEAT_MAIN[owner], true, -1.0, true)
 		draw_circle(p, HOLE_R, Color("#2b1a0c"), true, -1.0, true)
 		draw_arc(p, HOLE_R, 0.0, TAU, 24, Color(0.4, 0.24, 0.1, 0.6), 1.5, true)
+		if num == 18 and D.colorblind:
+			_draw_symbol(p, int(posmod(i + 10, D.TRACK) / 18.0), 7.0, 1.0, false)
 		# Au fond des encoches c'est étroit : le 6 et le 8 passent à l'intérieur, le 7 remonte dans l'encoche.
 		var off := 40.0
 		if num == 6 or num == 8:
@@ -803,9 +805,12 @@ func _draw() -> void:
 			nm = nm.substr(0, 10) + "…"
 		var active2 := turn == s
 		var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 27).x
-		var bw := maxf(90.0, tw + 34.0)
+		var sym := 28.0 if D.colorblind else 0.0 # mode daltonien : le symbole de la couleur avant le nom
+		var bw := maxf(90.0, tw + 34.0 + sym)
 		draw_style_box(_sb(Color(0.14, 0.07, 0.016, 0.66), 21, D.GOLD_LIGHT if active2 else D.SEAT_MAIN[s], 5 if active2 else 3), Rect2(lp.x - bw * 0.5, lp.y - 21, bw, 42))
-		_text(font, lp, nm, 27, D.GOLD_LIGHT if active2 else Color.WHITE)
+		if D.colorblind:
+			_draw_symbol(Vector2(lp.x - tw * 0.5 - 2.0, lp.y), s, 9.0, 1.0, true)
+		_text(font, lp + Vector2(sym * 0.5, 0), nm, 27, D.GOLD_LIGHT if active2 else Color.WHITE)
 		if str(subs[s]) != "":
 			# Du côté du centre du plateau : pour les deux joueurs du bas, en dessous, elle tombait sur leur maison et les
 			# pions rentrés la cachaient.
@@ -907,6 +912,8 @@ func _draw() -> void:
 		draw_circle(c + Vector2(-3, -3).rotated(spin) * k3, rad * 0.55, Color(D.SEAT_LIGHT[s3], 0.55 * f), true, -1.0, true)
 		draw_arc(c, rad - 6.0, 0.0, TAU, 24, Color(1, 1, 1, 0.25 * f), 2.0, true)
 		draw_circle(c + Vector2(-5, -6).rotated(spin) * k3, 4.0 * k3, Color(1, 1, 1, 0.7 * f), true, -1.0, true)
+		if D.colorblind:
+			_draw_symbol(c, s3, 9.5 * k3, f, true, spin)
 		if bool(fresh[s3][i3]) and _steps.is_empty():
 			_draw_shield(c + Vector2(15, -15), s3, f)
 		if caps.has(r3):
@@ -962,6 +969,35 @@ static func _shield_points(c: Vector2, w: float, h: float) -> PackedVector2Array
 
 static func _qbez(a: Vector2, b: Vector2, e: Vector2, t: float) -> Vector2:
 	return a.lerp(b, t).lerp(b.lerp(e, t), t)
+
+
+## Mode daltonien : symbole de la couleur `s` (Rouge ▲, Bleu ■, Jaune ●, Vert ◆), centré en `c`, de rayon `r`.
+## `boxed` : blanc cerné de foncé (sur un pion ou une étiquette) ; sinon de la couleur claire du joueur (au fond d'une case).
+func _draw_symbol(c: Vector2, s: int, r: float, f: float, boxed: bool, rot := 0.0) -> void:
+	var pts := PackedVector2Array()
+	match s:
+		0:
+			for k in 3:
+				pts.append(c + Vector2(0, -r * 1.12).rotated(TAU * k / 3.0) + Vector2(0, r * 0.12))
+		1:
+			for k in 4:
+				pts.append(c + Vector2(r * 0.86, r * 0.86).rotated(TAU * k / 4.0))
+		2:
+			for k in 20:
+				pts.append(c + Vector2(r * 0.9, 0).rotated(TAU * k / 20.0))
+		_:
+			for k in 4:
+				pts.append(c + Vector2(0, -r * 1.15).rotated(TAU * k / 4.0))
+	if rot != 0.0:
+		for k in pts.size():
+			pts[k] = c + (pts[k] - c).rotated(rot)
+	if boxed:
+		var out := PackedVector2Array(pts)
+		out.append(pts[0])
+		draw_polyline(out, Color(0.1, 0.05, 0.0, 0.85 * f), 4.0, true)
+		_poly(pts, Color(1, 1, 1, 0.95 * f))
+	else:
+		_poly(pts, Color(D.SEAT_LIGHT[s], 0.9 * f))
 
 
 ## Pion protégé (il vient de sortir) : petit écu blanc bordé, au cœur de la couleur du joueur.

@@ -41,7 +41,7 @@ Ouverte par erreur dans un navigateur, l'adresse affiche une courte page qui exp
 
 Le jeu en ligne a besoin de deux choses qui ne sont pas dans git :
 
-1. **L'extension EOSG** (Epic Online Services pour Godot, de 3ddelano, licence MIT), avec le SDK d'Epic : `powershell -ExecutionPolicy Bypass -File tools\installer-eos.ps1`. Le script télécharge la version 2.3.1, vérifie son empreinte SHA-256 et l'installe dans `godot/addons/epic-online-services-godot/`.
+1. **L'extension EOSG** (Epic Online Services pour Godot, de 3ddelano, licence MIT), avec le SDK d'Epic : `powershell -ExecutionPolicy Bypass -File tools\installer-eos.ps1`. Le script télécharge la version 3.0.0 (SDK d'Epic 1.20.1.2), vérifie son empreinte SHA-256 et l'installe dans `godot/addons/epic-online-services-godot/`.
 2. **Les identifiants du jeu** chez Epic : copier `godot/scripts/online/eos_credentials.example.gd` en `eos_credentials.gd` et le remplir depuis le portail développeur d'Epic. **Ce fichier ne doit jamais être publié** (il est ignoré par git).
 
 Sans eux, le jeu marche toujours, en réseau local seulement (« Jeu en ligne indisponible » sur l'accueil).

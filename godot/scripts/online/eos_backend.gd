@@ -42,7 +42,9 @@ func setup_async(product_version: String, cache_dir: String) -> bool:
 	HPlatform.set_eos_log_level(EOS.Logging.LogCategory.AllCategories, EOS.Logging.LogLevel.Warning)
 	# Tout passe par les relais d'Epic : aucun joueur ne voit l'adresse IP des autres (parties publiques, avec
 	# des inconnus). Un peu plus de latence, sans importance pour un jeu de cartes.
-	var relay := EOS.P2P.P2PInterface.set_relay_control(EOS.P2P.RelayControl.ForceRelays)
+	var relay_opts := EOS.P2P.SetRelayControlOptions.new() # EOSG 3 : les réglages passent par un objet d'options
+	relay_opts.relay_control = EOS.P2P.RelayControl.ForceRelays
+	var relay := EOS.P2P.P2PInterface.set_relay_control(relay_opts)
 	if not EOS.is_success(relay):
 		printerr("[en ligne] relais d'Epic imposés : ", EOS.result_str(relay))
 	error = ""
@@ -52,6 +54,10 @@ func setup_async(product_version: String, cache_dir: String) -> bool:
 ## Connexion anonyme : un identifiant d'appareil créé pour l'occasion, sans compte ni mot de passe. Renvoie
 ## l'identifiant du joueur chez Epic (Product User ID), "" en cas d'échec.
 func login_async(display_name: String) -> String:
+	# Un identifiant d'appareil neuf à chaque lancement, donc un identifiant Epic propre à ce jeu : EOSG 2 le faisait
+	# de lui-même ; EOSG 3 garde celui du compte Windows, et deux Tock ouverts sur un PC avaient alors le même
+	# identifiant (chacun prenait la partie de l'autre pour la sienne).
+	await EOS.Connect.ConnectInterface.delete_device_id(EOS.Connect.DeleteDeviceIdOptions.new()).completed # (aucun à effacer au premier lancement : sans gravité)
 	var ok: bool = await HAuth.login_anonymous_async(display_name)
 	if not ok or HAuth.product_user_id == "":
 		error = "Connexion à Epic Online Services impossible."
