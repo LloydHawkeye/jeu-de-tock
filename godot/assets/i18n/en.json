@@ -395,11 +395,15 @@
   "Découvrir le jeu en quelques pages, puis une partie d'initiation contre 3 bots faciles, avec des conseils.": "Discover the game in a few pages, then a starter game against 3 easy bots, with tips.",
   "CONSEIL": "TIP",
   "Compris": "Got it",
-  "Précédent": "Back",
   "Suivant": "Next",
-  "Jouer la partie d'initiation": "Play the starter game",
   "Quitte d'abord la partie en cours.": "Leave the current game first.",
   "Toi": "You",
   "Au salon": "In the lobby",
-  "{0}/8 pions rentrés": "{0}/8 pawns home"
+  "{0}/8 pions rentrés": "{0}/8 pawns home",
+  "Leçon {0}/{1}": "Lesson {0}/{1}",
+  "Jouer contre des bots": "Play against bots",
+  "Accueil": "Home",
+  "Passer cette leçon": "Skip this lesson",
+  "Apprend à jouer": "Learning to play",
+  "Précédent": "Previous"
 }

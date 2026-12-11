@@ -29,6 +29,7 @@ const CardView = preload("res://scripts/card_view.gd")
 const SoundFx = preload("res://scripts/sound.gd")
 const DiscordPresence = preload("res://scripts/discord.gd")
 const Tuto = preload("res://scripts/tutorial.gd")
+const Engine2 = preload("res://scripts/host/engine.gd") # moteur, pour les leçons du tutoriel jouées sans hôte
 const Credits = preload("res://scripts/credits.gd")
 const Journal = preload("res://scripts/journal.gd")
 
@@ -148,9 +149,13 @@ var tuto := false # la partie en cours est la partie d'initiation
 var tuto_setup := false # salon du tutoriel créé : il reste à asseoir les bots et lancer la partie
 var tuto_seen := {}
 var tuto_tip := "" # conseil affiché
-var tuto_page := 0
-var tuto_overlay: Control
-var tuto_page_box: VBoxContainer
+# Tutoriel joué (bouton « Apprendre à jouer ») : leçons sur des positions préparées, jouées sans réseau ni hôte.
+var tuto_play := false
+var tuto_state := {} # partie du moteur de la leçon en cours
+var tuto_k := 0 # leçon en cours (Tuto.LESSONS.size() : fin)
+var tuto_done := false # coup de la leçon joué : explication et « Suivant »
+var tuto_ver := 0
+var tuto_btns: HFlowContainer
 var tuto_box: PanelContainer # conseil, à gauche du plateau
 var tuto_title: Label
 var tuto_text: RichTextLabel
@@ -362,12 +367,7 @@ func _ready() -> void:
 	elif autotest and autotest_fullscreen:
 		_check_fullscreen()
 	elif autotest and autotest_tuto:
-		_show_tutorial()
-		for k in Tuto.pages(L.lang).size():
-			tuto_page = k
-			_fill_tuto_page()
-			await _tour_shot("tuto-page-%d" % (k + 1))
-		_start_tuto_game()
+		_tuto_autotest()
 	elif autotest and autotest_host:
 		_on_host()
 	elif autotest and autotest_invite != "":
@@ -568,7 +568,7 @@ func _place_table_rules() -> void:
 		table_rules.custom_minimum_size = Vector2(w, 0)
 	# Conseil du tutoriel : à la place du rappel des règles (par-dessus le bord du plateau s'il manque de place).
 	if tuto_box != null and tuto_box.visible:
-		var tw := maxf(w, 230.0)
+		var tw := maxf(w, 260.0)
 		tuto_box.position = Vector2(12.0 - left, 8.0)
 		tuto_box.size = Vector2(tw, 0)
 		tuto_box.custom_minimum_size = Vector2(tw, 0)
@@ -1527,10 +1527,10 @@ func _build_game() -> Control:
 	for k in ["normal_font_size", "bold_font_size"]:
 		tuto_text.add_theme_font_size_override(k, 14)
 	tbv.add_child(tuto_text)
-	tbv.add_child(_button("Compris", func():
-		tuto_seen[tuto_tip] = true
-		tuto_tip = ""
-		_update_tuto()))
+	tuto_btns = HFlowContainer.new() # (passe à la ligne si les boutons ne tiennent pas)
+	tuto_btns.add_theme_constant_override("h_separation", 8)
+	tuto_btns.add_theme_constant_override("v_separation", 8)
+	tbv.add_child(tuto_btns)
 	board.add_child(tuto_box)
 	tuto_box.minimum_size_changed.connect(func(): tuto_box.reset_size())
 	board.item_rect_changed.connect(_place_table_rules)
@@ -2822,83 +2822,106 @@ func _toggle_fullscreen() -> void:
 
 # ---------------------------------------------------------------------------- tutoriel
 ## « Apprendre à jouer » : les pages de présentation, puis la partie d'initiation.
+## « Apprendre à jouer » : les leçons, l'une après l'autre, sur le vrai plateau.
 func _show_tutorial() -> void:
-	if tuto_overlay == null:
-		tuto_overlay = _overlay_base()
-		var cc := CenterContainer.new()
-		cc.set_anchors_preset(Control.PRESET_FULL_RECT)
-		tuto_overlay.add_child(cc)
-		var p := PanelContainer.new()
-		p.custom_minimum_size = Vector2(620, 0)
-		p.add_theme_stylebox_override("panel", _window_style())
-		cc.add_child(p)
-		tuto_page_box = VBoxContainer.new()
-		tuto_page_box.add_theme_constant_override("separation", 14)
-		p.add_child(tuto_page_box)
-		add_child(tuto_overlay)
-	tuto_page = 0
-	_fill_tuto_page()
-	tuto_overlay.visible = true
+	if not room.is_empty():
+		_toast(_t("Quitte d'abord la partie en cours."), true)
+		return
+	tuto_play = true
+	tuto = false
+	tuto_ver = 1
+	chat_msgs = []
+	_tuto_load(0)
 
 
-func _fill_tuto_page() -> void:
-	_clear(tuto_page_box)
-	var pages := Tuto.pages(L.lang)
-	tuto_page = clampi(tuto_page, 0, pages.size() - 1)
-	var pg: Dictionary = pages[tuto_page]
-	var head := HBoxContainer.new()
-	tuto_page_box.add_child(head)
-	var t := _label(str(pg["title"]), 22, D.GOLD_LIGHT)
-	t.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	head.add_child(t)
-	head.add_child(_spacer())
-	var n := _label("%d / %d" % [tuto_page + 1, pages.size()], 14, D.MUTED)
-	n.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	head.add_child(n)
-	if not (pg["cards"] as Array).is_empty():
-		var row := HBoxContainer.new()
-		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_theme_constant_override("separation", 12)
-		tuto_page_box.add_child(row)
-		for card in pg["cards"]:
-			var cv = CardView.new()
-			cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			cv.custom_minimum_size = Vector2(96, 134)
-			cv.setup(str(card), _texture_for(str(card)))
-			cv.tooltip_text = ""
-			row.add_child(cv)
-	var txt := RichTextLabel.new()
-	txt.bbcode_enabled = true
-	txt.fit_content = true
-	txt.scroll_active = false
-	txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	txt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	txt.custom_minimum_size = Vector2(580, 0)
-	for k in ["normal_font_size", "bold_font_size"]:
-		txt.add_theme_font_size_override(k, 16)
-	txt.add_theme_constant_override("line_separation", 4)
-	txt.text = str(pg["text"])
-	tuto_page_box.add_child(txt)
-	var foot := HBoxContainer.new()
-	foot.add_theme_constant_override("separation", 10)
-	tuto_page_box.add_child(foot)
-	foot.add_child(_button("Fermer", func(): tuto_overlay.visible = false))
-	foot.add_child(_spacer())
-	if tuto_page > 0:
-		foot.add_child(_button("Précédent", func():
-			tuto_page -= 1
-			_fill_tuto_page()))
-	if tuto_page < pages.size() - 1:
-		foot.add_child(_button("Suivant", func():
-			tuto_page += 1
-			_fill_tuto_page(), true))
-	else:
-		foot.add_child(_button("Jouer la partie d'initiation", _start_tuto_game, true))
+func _tuto_load(k: int) -> void:
+	tuto_k = k
+	tuto_done = false
+	if k >= Tuto.LESSONS.size():
+		_update_tuto()
+		return
+	tuto_ver = int(tuto_state.get("version", tuto_ver)) + 10
+	tuto_state = Tuto.lesson_state(Engine2, k, tuto_ver)
+	_tuto_push()
+
+
+## Envoie la leçon à l'affichage comme un état reçu de l'hôte : seul le coup demandé est jouable.
+func _tuto_push() -> void:
+	var names := [player_name.strip_edges() if player_name.strip_edges() != "" else _t("Toi"), "Gaston", "Ginette", "Réjean"]
+	var fmt := func(t: String) -> String:
+		for d in 4:
+			t = t.replace("{p%d}" % d, names[d])
+		return t
+	var pub: Dictionary = Engine2.public_state(tuto_state)
+	var lines := []
+	for l in pub["log"]:
+		lines.append({"seat": l["seat"], "text": fmt.call(l["text"]), "m": l.get("m")})
+	pub["log"] = lines
+	var mv: Dictionary = Engine2.private_state(tuto_state, 0)
+	var acts := []
+	if not tuto_done:
+		for a in mv["actions"]:
+			if Tuto.allowed(tuto_k, a):
+				var a2: Dictionary = a.duplicate()
+				a2["label"] = fmt.call(str(a.get("label", "")))
+				acts.append(a2)
+	mv["actions"] = acts
+	var seats := [{"kind": "human", "name": names[0], "connected": true, "isYou": true, "isHost": true, "left": false, "autopilot": false, "autopilotIn": null}]
+	for d in [1, 2, 3]:
+		seats.append({"kind": "bot", "name": names[d], "connected": true, "level": "facile"})
+	var rv := {"code": "TUTO", "status": "playing", "options": tuto_state["options"].duplicate(), "youAreHost": true, "yourSeat": 0, "seats": seats, "spectators": []}
+	_enqueue({"t": "state", "room": rv, "game": pub, "me": mv})
+
+
+func _tuto_apply(key: String) -> void:
+	if not tuto_play:
+		return
+	var err: String = Engine2.apply_action(tuto_state, 0, key)
+	if err != "":
+		_toast(_t(err), true)
+		return
+	if tuto_state["seven"] == null:
+		tuto_done = true # (un 7 pas fini : on continue la même leçon)
+	_tuto_push()
+
+
+## Leçon de l'échange : tu donnes ta carte, puis les bots ; Ginette te donne un Roi.
+func _tuto_give(card: String) -> void:
+	if not tuto_play:
+		return
+	Engine2.choose_exchange(tuto_state, 0, card)
+	for d in [1, 3, 2]:
+		var h: Array = tuto_state["hands"][d]
+		Engine2.choose_exchange(tuto_state, d, "KS" if d == 2 else str(h[0]))
+	tuto_done = true
+	_tuto_push()
+
+
+## Fin des leçons : une partie contre 3 bots faciles, avec les conseils.
+func _tuto_to_game() -> void:
+	_tuto_quit()
+	_start_tuto_game()
+
+
+func _tuto_quit() -> void:
+	tuto_play = false
+	tuto_state = {}
+	_leave_locally()
+
+
+## Gras du tutoriel en couleur : la police grasse se lisait mal sur le fond sombre.
+func _tuto_rich(t: String) -> String:
+	return t.replace("[b]", "[color=#ffdf8a]").replace("[/b]", "[/color]")
+
+
+func _tuto_buttons(list: Array) -> void:
+	_clear(tuto_btns)
+	for b in list:
+		tuto_btns.add_child(b)
 
 
 ## Partie d'initiation : un salon sur ce jeu (pas ouvert au réseau), 3 bots faciles, règles par défaut.
 func _start_tuto_game() -> void:
-	tuto_overlay.visible = false
 	if not room.is_empty():
 		_toast(_t("Quitte d'abord la partie en cours."), true)
 		return
@@ -2932,6 +2955,28 @@ func _check_tuto_setup() -> void:
 func _update_tuto() -> void:
 	if tuto_box == null:
 		return
+	if tuto_play:
+		var n := Tuto.LESSONS.size()
+		var fin := tuto_k >= n
+		var tx := Tuto.lesson_text(L.lang, "fin" if fin else str(Tuto.LESSONS[tuto_k]["id"]))
+		tuto_title.text = tx[0] if fin else _t("Leçon {0}/{1}", [tuto_k + 1, n]) + " · " + tx[0]
+		tuto_text.text = _tuto_rich(tx[1] if fin or not tuto_done else tx[2])
+		var sig := "%d|%s" % [tuto_k, tuto_done]
+		if str(tuto_btns.get_meta("sig", "")) != sig:
+			tuto_btns.set_meta("sig", sig)
+			var list := []
+			if tuto_k > 0:
+				list.append(_button("Précédent", func(): _tuto_load(tuto_k - 1)))
+			if fin:
+				list.append_array([_button("Jouer contre des bots", _tuto_to_game, true), _button("Accueil", _tuto_quit)])
+			elif tuto_done:
+				list.append(_button("Suivant", func(): _tuto_load(tuto_k + 1), true))
+			else:
+				list.append(_button("Passer cette leçon", func(): _tuto_load(tuto_k + 1)))
+			_tuto_buttons(list)
+		tuto_box.visible = true
+		_place_table_rules()
+		return
 	if not tuto or game.is_empty():
 		tuto_box.visible = false
 		return
@@ -2941,7 +2986,13 @@ func _update_tuto() -> void:
 	if tuto_box.visible:
 		var tp := Tuto.tip(L.lang, tuto_tip)
 		tuto_title.text = tp[0]
-		tuto_text.text = tp[1]
+		tuto_text.text = _tuto_rich(tp[1])
+		if str(tuto_btns.get_meta("sig", "")) != "tip":
+			tuto_btns.set_meta("sig", "tip")
+			_tuto_buttons([_button("Compris", func():
+				tuto_seen[tuto_tip] = true
+				tuto_tip = ""
+				_update_tuto(), true)])
 		if autotest:
 			# Test : chaque conseil est capturé (visite) puis lu, comme si le joueur cliquait sur « Compris ».
 			var id := tuto_tip
@@ -2965,6 +3016,55 @@ func _check_fullscreen() -> void:
 	_autotest_finish(0 if ok else 1, "fenêtre rendue à sa taille" if ok else "fenêtre pas rendue à sa taille")
 
 
+## Test --tuto : chaque leçon jouée (premier coup permis), capturée avant et après, puis la fin.
+func _tuto_autotest() -> void:
+	_show_tutorial()
+	var n := Tuto.LESSONS.size()
+	for k in n:
+		await get_tree().create_timer(1.2).timeout
+		var id := str(Tuto.LESSONS[k]["id"])
+		await _tour_shot("tuto-%02d-%s-a" % [k + 1, id])
+		var guard := 0
+		while not tuto_done and guard < 8:
+			guard += 1
+			var t0 := Time.get_ticks_msec()
+			while (busy or not queue.is_empty()) and Time.get_ticks_msec() - t0 < 8000:
+				await get_tree().process_frame # animation du coup d'avant (le Roi qui mange deux pions…)
+			if game.get("phase") == "exchange":
+				_give_card(str(me.get("hand", [""])[0]))
+			else:
+				var acts := _actions().filter(func(a): return a.get("type") != "seven_cancel")
+				if acts.is_empty():
+					print("[autotest] leçon %s : aucun coup permis " % id)
+					_autotest_finish(1, "leçon bloquée")
+					return
+				_act(acts[0])
+			await get_tree().create_timer(1.5).timeout
+		var t1 := Time.get_ticks_msec()
+		while (busy or not queue.is_empty()) and Time.get_ticks_msec() - t1 < 8000:
+			await get_tree().process_frame
+		await get_tree().create_timer(0.4).timeout
+		print("[autotest] leçon %d/%d %s : %s" % [k + 1, n, id, "jouée" if tuto_done else "PAS JOUÉE"])
+		await _tour_shot("tuto-%02d-%s-b" % [k + 1, id])
+		if not tuto_done:
+			_autotest_finish(1, "leçon pas jouée")
+			return
+		_tuto_load(k + 1)
+	await get_tree().create_timer(0.8).timeout
+	await _tour_shot("tuto-fin")
+	# « Précédent » depuis la fin : la leçon 10 (défausse) revient, à rejouer.
+	_tuto_load(n - 2)
+	await get_tree().create_timer(1.2).timeout
+	var back_ok := tuto_k == n - 2 and not tuto_done and not _actions().is_empty()
+	print("[autotest] précédent : leçon %d, coups permis %d" % [tuto_k + 1, _actions().size()])
+	await _tour_shot("tuto-precedent")
+	if not back_ok:
+		_autotest_finish(1, "précédent ne remet pas la leçon")
+		return
+	print("[autotest] tutoriel joué en entier ; « Jouer contre des bots »")
+	_tuto_to_game() # la suite : la partie contre les bots, jouée par l'autotest (--moves)
+
+
 func _tuto_autotest_read(id: String) -> void:
 	await _tour_shot("tuto-conseil-" + id)
 	if tuto_tip == id:
@@ -2984,7 +3084,7 @@ func _update_discord() -> void:
 	if screen == "lobby" and not room.is_empty():
 		details = _t("Au salon")
 	elif screen == "game" and not game.is_empty():
-		details = _t("Donne n°{0}", [int(game.get("dealNo", 1))])
+		details = _t("Apprend à jouer") if tuto_play else _t("Donne n°{0}", [int(game.get("dealNo", 1))])
 		if room.get("status") == "finished" or game.get("phase") == "over":
 			state = _t("Partie terminée")
 		else:
@@ -3033,6 +3133,9 @@ func _set_fullscreen(on: bool) -> void:
 
 ## Quitte la partie (ou le salon). Sans connexion (l'hôte a fermé son jeu…), on la quitte de notre côté.
 func _on_leave_game() -> void:
+	if tuto_play:
+		_tuto_quit()
+		return
 	if Net.send_msg({"t": "leave"}):
 		if not _is_local_host():
 			leave_at = Time.get_ticks_msec() # sans réponse, on part quand même (_check_answer)
@@ -3166,6 +3269,8 @@ func _act(a: Dictionary, confirmed := false) -> void:
 	autotest_acts += 1
 	if autotest_acts == autotest_lose_act:
 		print("[autotest] coup perdu exprès (jamais envoyé)")
+	elif tuto_play:
+		_tuto_apply.call_deferred(str(a["key"]))
 	elif not Net.send_msg(msg):
 		_toast(_t("Pas de connexion au serveur… nouvelle tentative en cours."), true)
 		return
@@ -3180,7 +3285,9 @@ func _act(a: Dictionary, confirmed := false) -> void:
 
 
 func _give_card(card: String) -> void:
-	if not Net.send_msg({"t": "exchange", "card": card}):
+	if tuto_play:
+		_tuto_give.call_deferred(card)
+	elif not Net.send_msg({"t": "exchange", "card": card}):
 		_toast(_t("Pas de connexion au serveur… nouvelle tentative en cours."), true)
 		return
 	sent_exchange_deal = _int(game.get("dealNo"))
@@ -4123,7 +4230,7 @@ func _http_base() -> String:
 
 # ============================================================================ test automatique
 func _autotest_step() -> void:
-	if room.is_empty() or finishing or tour_busy:
+	if room.is_empty() or finishing or tour_busy or tuto_play:
 		return
 	if room.get("status") == "lobby":
 		if tuto:
@@ -4644,7 +4751,7 @@ func _autotest_finish(code: int, why: String) -> void:
 		return
 	finishing = true
 	print("[autotest] fin (%d) : %s" % [code, why])
-	if tour_dir != "":
+	if tour_dir != "" and not tuto_play: # (les leçons du tutoriel ont leurs propres captures)
 		_set_tab("chat")
 		await _tour_shot("9-partie-discussion")
 		_show_rules()
