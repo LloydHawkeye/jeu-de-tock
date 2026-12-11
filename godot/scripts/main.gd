@@ -126,6 +126,9 @@ var display_mode := "windowed"
 ## Dernier plein écran choisi : F11 bascule entre lui et le fenêtré.
 var full_mode := "borderless"
 const DISPLAY_MODES := ["windowed", "borderless", "fullscreen"]
+## Taille de la fenêtre au lancement (celle du projet), rendue en repassant en fenêtré si on n'en connaît pas d'autre.
+const WINDOW_SIZE := Vector2i(1280, 800)
+var windowed_rect := Rect2i() # place et taille de la fenêtre avant le plein écran
 var volume := 70 # volume des sons (%), 70 au premier lancement ; 0 : coupé
 var lang := "" # langue de l'interface ("fr", "en") ; vide : celle du système
 var rules_panel: PanelContainer
@@ -164,6 +167,7 @@ var card_scale := HAND_ZOOM # taille des cartes de la main (×1,3 pour un écran
 # --- test automatique
 var autotest := false
 var autotest_host := false
+var autotest_display := false # --check-display : fenêtré → plein écran → fenêtré, tailles affichées
 var autotest_tuto := false # --tuto : pages du tutoriel puis partie d'initiation
 var autotest_table := {} # --table=eater=K,jackMove=true : règles de la table posées avant de lancer la partie
 
@@ -362,6 +366,8 @@ func _ready() -> void:
 		# Comme un joueur : tape le code dans « Jouer en ligne » puis clique sur « Rejoindre ».
 		online_code.text = autotest_online_join
 		_on_join_online()
+	elif autotest and autotest_display:
+		_check_display()
 	elif autotest and autotest_tuto:
 		_show_tutorial()
 		for k in Tuto.pages(L.lang).size():
@@ -788,6 +794,8 @@ func _parse_args() -> void:
 			lang = a.substr(7)
 		elif a == "--tuto":
 			autotest_tuto = true
+		elif a == "--check-display":
+			autotest_display = true
 		elif a == "--colorblind":
 			colorblind = true
 		elif a.begins_with("--nudge-ms="):
@@ -2963,6 +2971,25 @@ func _update_tuto() -> void:
 	_place_table_rules()
 
 
+func _check_display() -> void:
+	var report := func(what: String) -> String:
+		var r := "%s : mode %d, %s à %s" % [what, DisplayServer.window_get_mode(), DisplayServer.window_get_size(), DisplayServer.window_get_position()]
+		print("[autotest] ", r)
+		return r
+	var start: Vector2i = DisplayServer.window_get_size()
+	report.call("départ")
+	var ok := true
+	for m in ["borderless", "fullscreen"]:
+		_set_display(m)
+		await get_tree().create_timer(1.0).timeout
+		report.call(m)
+		_set_display("windowed")
+		await get_tree().create_timer(1.0).timeout
+		report.call("retour en fenêtré")
+		ok = ok and DisplayServer.window_get_size() == start
+	_autotest_finish(0 if ok else 1, "fenêtre rendue à sa taille" if ok else "fenêtre pas rendue à sa taille")
+
+
 func _tuto_autotest_read(id: String) -> void:
 	await _tour_shot("tuto-conseil-" + id)
 	if tuto_tip == id:
@@ -3010,6 +3037,23 @@ func _update_discord() -> void:
 	discord.set_activity(a)
 
 
+## En sortant du plein écran, Windows laisse la fenêtre à la taille de l'écran (et parfois avec un cadre mal redessiné) :
+## on lui rend sa taille et sa place d'avant, ou celle du lancement, centrée, et toujours dans l'écran.
+func _restore_window_rect() -> void:
+	for k in 2:
+		await get_tree().process_frame
+	if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED:
+		return
+	var usable := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
+	var size := windowed_rect.size if windowed_rect.size.x > 0 else WINDOW_SIZE
+	size = Vector2i(mini(size.x, usable.size.x - 40), mini(size.y, usable.size.y - 60))
+	var pos := usable.position + (usable.size - size) / 2
+	if windowed_rect.size.x > 0 and usable.encloses(Rect2i(windowed_rect.position, size)):
+		pos = windowed_rect.position
+	DisplayServer.window_set_size(size)
+	DisplayServer.window_set_position(pos)
+
+
 ## Mode daltonien : autres couleurs des joueurs et symboles (pions, étiquettes, liste des joueurs, journal).
 func _set_colorblind(on: bool) -> void:
 	colorblind = on
@@ -3026,12 +3070,17 @@ func _set_display(mode: String) -> void:
 	if mode != "windowed":
 		full_mode = mode
 	if DisplayServer.get_name() != "headless":
+		var cur := DisplayServer.window_get_mode()
+		if mode != "windowed" and cur in [DisplayServer.WINDOW_MODE_WINDOWED, DisplayServer.WINDOW_MODE_MAXIMIZED]:
+			windowed_rect = Rect2i(DisplayServer.window_get_position(), DisplayServer.window_get_size())
 		var wm := DisplayServer.WINDOW_MODE_WINDOWED
 		if mode == "borderless":
 			wm = DisplayServer.WINDOW_MODE_FULLSCREEN
 		elif mode == "fullscreen":
 			wm = DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
 		DisplayServer.window_set_mode(wm)
+		if mode == "windowed" and cur != DisplayServer.WINDOW_MODE_WINDOWED:
+			_restore_window_rect()
 	if opt_display != null:
 		opt_display.select(DISPLAY_MODES.find(mode))
 
