@@ -392,9 +392,6 @@
   "Montrer ma partie sur Discord": "Show my game on Discord",
   "Tes amis Discord voient « Joue à Tock! » et où en est ta partie (jamais ton nom ni le code de la partie).\nDiscord doit être ouvert sur cet ordinateur.": "Your Discord friends see \"Playing Tock!\" and how your game is going (never your name or the game code).\nDiscord must be open on this computer.",
   "Apprendre à jouer": "Learn to play",
-  "Découvrir le jeu en quelques pages, puis une partie d'initiation contre 3 bots faciles, avec des conseils.": "Discover the game in a few pages, then a starter game against 3 easy bots, with tips.",
-  "CONSEIL": "TIP",
-  "Compris": "Got it",
   "Suivant": "Next",
   "Quitte d'abord la partie en cours.": "Leave the current game first.",
   "Toi": "You",
@@ -405,5 +402,7 @@
   "Accueil": "Home",
   "Passer cette leçon": "Skip this lesson",
   "Apprend à jouer": "Learning to play",
-  "Précédent": "Previous"
+  "Précédent": "Previous",
+  "Apprendre le jeu sur le plateau, coup par coup, en 11 courtes leçons.": "Learn the game on the board, one move at a time, in 11 short lessons.",
+  "APPRENDRE À JOUER": "LEARN TO PLAY"
 }

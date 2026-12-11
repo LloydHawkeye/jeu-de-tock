@@ -144,11 +144,9 @@ var discord: Node
 var discord_at := 0
 var discord_key := ""
 var discord_since := 0
-# Tutoriel : pages de présentation, puis partie d'initiation contre 3 bots faciles, avec des conseils (tutorial.gd).
-var tuto := false # la partie en cours est la partie d'initiation
+# Tutoriel : leçons jouées sur le plateau, puis, au choix, une partie contre 3 bots faciles (tutorial.gd).
+var tuto := false # la partie en cours a été lancée à la fin du tutoriel (bots assis par _check_tuto_setup)
 var tuto_setup := false # salon du tutoriel créé : il reste à asseoir les bots et lancer la partie
-var tuto_seen := {}
-var tuto_tip := "" # conseil affiché
 # Tutoriel joué (bouton « Apprendre à jouer ») : leçons sur des positions préparées, jouées sans réseau ni hôte.
 var tuto_play := false
 var tuto_state := {} # partie du moteur de la leçon en cours
@@ -156,7 +154,7 @@ var tuto_k := 0 # leçon en cours (Tuto.LESSONS.size() : fin)
 var tuto_done := false # coup de la leçon joué : explication et « Suivant »
 var tuto_ver := 0
 var tuto_btns: HFlowContainer
-var tuto_box: PanelContainer # conseil, à gauche du plateau
+var tuto_box: PanelContainer # leçon du tutoriel, à gauche du plateau
 var tuto_title: Label
 var tuto_text: RichTextLabel
 var card_size := 1 # taille des cartes de la main : indice dans CARD_SIZES
@@ -166,7 +164,7 @@ var card_scale := HAND_ZOOM # taille des cartes de la main (×1,3 pour un écran
 var autotest := false
 var autotest_host := false
 var autotest_fullscreen := false # --check-fullscreen : plein écran puis fenêtré, deux fois (réglages non enregistrés)
-var autotest_tuto := false # --tuto : pages du tutoriel puis partie d'initiation
+var autotest_tuto := false # --tuto : chaque leçon jouée, puis la partie contre les bots
 var autotest_table := {} # --table=eater=K,jackMove=true : règles de la table posées avant de lancer la partie
 
 ## Rappel « c'est ton tour » (voir _check_nudge) : premier rappel nudge_first_ms après le début de mon tour,
@@ -561,12 +559,12 @@ func _place_table_rules() -> void:
 	var left: float = board.global_position.x # du bord de l'écran au bord gauche du contrôle du plateau
 	var free: float = left + (board.size.x - minf(board.size.x, board.size.y)) / 2.0
 	var w := minf(free - 24.0, 250.0)
-	table_rules.visible = w >= 170.0 and not tuto
+	table_rules.visible = w >= 170.0 and not tuto_play
 	if table_rules.visible:
 		table_rules.position = Vector2(12.0 - left, 8.0)
 		table_rules.size = Vector2(w, 0)
 		table_rules.custom_minimum_size = Vector2(w, 0)
-	# Conseil du tutoriel : à la place du rappel des règles (par-dessus le bord du plateau s'il manque de place).
+	# Leçon du tutoriel : à la place du rappel des règles (par-dessus le bord du plateau s'il manque de place).
 	if tuto_box != null and tuto_box.visible:
 		var tw := maxf(w, 260.0)
 		tuto_box.position = Vector2(12.0 - left, 8.0)
@@ -1204,7 +1202,7 @@ func _build_home() -> Control:
 
 	var foot := HBoxContainer.new()
 	var learn := _button("Apprendre à jouer", _show_tutorial, true)
-	learn.tooltip_text = "Découvrir le jeu en quelques pages, puis une partie d'initiation contre 3 bots faciles, avec des conseils."
+	learn.tooltip_text = "Apprendre le jeu sur le plateau, coup par coup, en 11 courtes leçons."
 	foot.add_child(learn)
 	foot.add_child(_button("Règles du jeu", _show_rules))
 	foot.add_child(_button("Options", _show_options))
@@ -1513,7 +1511,7 @@ func _build_game() -> Control:
 	var tbv := VBoxContainer.new()
 	tbv.add_theme_constant_override("separation", 8)
 	tuto_box.add_child(tbv)
-	tbv.add_child(_label("CONSEIL", 12, D.MUTED))
+	tbv.add_child(_label("APPRENDRE À JOUER", 12, D.MUTED))
 	tuto_title = _label("", 16, D.GOLD_LIGHT)
 	tuto_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	tuto_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2821,7 +2819,6 @@ func _toggle_fullscreen() -> void:
 
 
 # ---------------------------------------------------------------------------- tutoriel
-## « Apprendre à jouer » : les pages de présentation, puis la partie d'initiation.
 ## « Apprendre à jouer » : les leçons, l'une après l'autre, sur le vrai plateau.
 func _show_tutorial() -> void:
 	if not room.is_empty():
@@ -2897,7 +2894,7 @@ func _tuto_give(card: String) -> void:
 	_tuto_push()
 
 
-## Fin des leçons : une partie contre 3 bots faciles, avec les conseils.
+## Fin des leçons : une partie normale contre 3 bots faciles.
 func _tuto_to_game() -> void:
 	_tuto_quit()
 	_start_tuto_game()
@@ -2906,6 +2903,8 @@ func _tuto_to_game() -> void:
 func _tuto_quit() -> void:
 	tuto_play = false
 	tuto_state = {}
+	queue.clear() # (états de leçon pas encore affichés : ils ne doivent pas revenir après)
+	busy = false
 	_leave_locally()
 
 
@@ -2930,8 +2929,6 @@ func _start_tuto_game() -> void:
 		return
 	tuto = true
 	tuto_setup = true
-	tuto_seen = {}
-	tuto_tip = ""
 	var n := player_name.strip_edges()
 	_send_to(Host.local_ws_url(), {"t": "create", "name": n if n != "" else _t("Toi")})
 
@@ -2940,7 +2937,7 @@ func _start_tuto_game() -> void:
 func _check_tuto_setup() -> void:
 	if room.is_empty():
 		if tuto and not tuto_setup:
-			tuto = false # partie d'initiation quittée
+			tuto = false # partie quittée
 		return
 	if not tuto_setup or room.get("status") != "lobby" or not room.get("youAreHost", false):
 		return
@@ -2951,7 +2948,7 @@ func _check_tuto_setup() -> void:
 	Net.send_msg({"t": "start"})
 
 
-## Conseil du moment (partie d'initiation) : le premier qui s'applique et n'a pas encore été lu.
+## Encadré de la leçon du tutoriel (caché hors des leçons).
 func _update_tuto() -> void:
 	if tuto_box == null:
 		return
@@ -2977,28 +2974,7 @@ func _update_tuto() -> void:
 		tuto_box.visible = true
 		_place_table_rules()
 		return
-	if not tuto or game.is_empty():
-		tuto_box.visible = false
-		return
-	if tuto_tip == "":
-		tuto_tip = Tuto.next_tip(game, me, _seat(), _is_my_turn(), _actions(), tuto_seen)
-	tuto_box.visible = tuto_tip != ""
-	if tuto_box.visible:
-		var tp := Tuto.tip(L.lang, tuto_tip)
-		tuto_title.text = tp[0]
-		tuto_text.text = _tuto_rich(tp[1])
-		if str(tuto_btns.get_meta("sig", "")) != "tip":
-			tuto_btns.set_meta("sig", "tip")
-			_tuto_buttons([_button("Compris", func():
-				tuto_seen[tuto_tip] = true
-				tuto_tip = ""
-				_update_tuto(), true)])
-		if autotest:
-			# Test : chaque conseil est capturé (visite) puis lu, comme si le joueur cliquait sur « Compris ».
-			var id := tuto_tip
-			print("[autotest] conseil : ", id)
-			_tuto_autotest_read.call_deferred(id)
-	_place_table_rules()
+	tuto_box.visible = false
 
 
 func _check_fullscreen() -> void:
@@ -3024,6 +3000,12 @@ func _tuto_autotest() -> void:
 		await get_tree().create_timer(1.2).timeout
 		var id := str(Tuto.LESSONS[k]["id"])
 		await _tour_shot("tuto-%02d-%s-a" % [k + 1, id])
+		if id == "sept":
+			var whole := _actions().filter(func(a): return a.get("type") == "seven" and int(a.get("steps", 0)) >= 7)
+			print("[autotest] leçon sept : %d coups permis, dont %d avec les 7 pas sur un pion" % [_actions().size(), whole.size()])
+			if not whole.is_empty():
+				_autotest_finish(1, "le 7 se joue en entier")
+				return
 		var guard := 0
 		while not tuto_done and guard < 8:
 			guard += 1
@@ -3063,14 +3045,10 @@ func _tuto_autotest() -> void:
 		return
 	print("[autotest] tutoriel joué en entier ; « Jouer contre des bots »")
 	_tuto_to_game() # la suite : la partie contre les bots, jouée par l'autotest (--moves)
-
-
-func _tuto_autotest_read(id: String) -> void:
-	await _tour_shot("tuto-conseil-" + id)
-	if tuto_tip == id:
-		tuto_seen[id] = true
-		tuto_tip = ""
-		_update_tuto()
+	for k in 4:
+		await get_tree().create_timer(1.5).timeout
+		print("[autotest] après « Jouer contre des bots » (%d) : salon %s, statut %s, leçons %s, donne %s, encadré %s" % [k, room.get("code"), room.get("status"), tuto_play, game.get("dealNo"), tuto_box.visible])
+		await _tour_shot("tuto-apres-%d" % k)
 
 
 ## Activité Discord : écran (menu, salon, partie), type de partie, donne et pions rentrés de l'équipe, nombre de
@@ -4234,7 +4212,7 @@ func _autotest_step() -> void:
 		return
 	if room.get("status") == "lobby":
 		if tuto:
-			return # partie d'initiation : _check_tuto_setup assoit les bots et la lance
+			return # partie lancée par le tutoriel : _check_tuto_setup assoit les bots et la lance
 		if autotest_online_join != "" and tour_dir != "" and not tour_done.has("2c-salon-invite"):
 			tour_busy = true
 			await get_tree().create_timer(0.5).timeout
