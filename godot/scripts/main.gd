@@ -121,14 +121,7 @@ var online_public := true # partie en ligne à créer : publique (par défaut, d
 var online_busy := false # recherche ou création d'une partie en ligne en cours
 var online_info := "" # ce qui est en cours (« Recherche de la partie… »)
 var online_ad_pending := false # partie en ligne demandée : l'annoncer dès que son code est connu
-## Affichage : "windowed" (fenêtré), "borderless" (plein écran sans bordure), "fullscreen" (plein écran exclusif).
-var display_mode := "windowed"
-## Dernier plein écran choisi : F11 bascule entre lui et le fenêtré.
-var full_mode := "borderless"
-const DISPLAY_MODES := ["windowed", "borderless", "fullscreen"]
-## Taille de la fenêtre au lancement (celle du projet), rendue en repassant en fenêtré si on n'en connaît pas d'autre.
-const WINDOW_SIZE := Vector2i(1280, 800)
-var windowed_rect := Rect2i() # place et taille de la fenêtre avant le plein écran
+var fullscreen := false
 var volume := 70 # volume des sons (%), 70 au premier lancement ; 0 : coupé
 var lang := "" # langue de l'interface ("fr", "en") ; vide : celle du système
 var rules_panel: PanelContainer
@@ -141,7 +134,7 @@ var opt_volume: HSlider
 var opt_volume_text: Label
 var volume_preview_ms := 0 # dernier son d'essai du réglage du volume
 var opt_cards: OptionButton
-var opt_display: OptionButton
+var opt_full: CheckButton
 var opt_colorblind: CheckButton
 var colorblind := false
 var opt_discord: CheckButton
@@ -167,7 +160,7 @@ var card_scale := HAND_ZOOM # taille des cartes de la main (×1,3 pour un écran
 # --- test automatique
 var autotest := false
 var autotest_host := false
-var autotest_display := false # --check-display : fenêtré → plein écran → fenêtré, tailles affichées
+var autotest_fullscreen := false # --check-fullscreen : plein écran puis fenêtré, deux fois (réglages non enregistrés)
 var autotest_tuto := false # --tuto : pages du tutoriel puis partie d'initiation
 var autotest_table := {} # --table=eater=K,jackMove=true : règles de la table posées avant de lancer la partie
 
@@ -329,8 +322,8 @@ func _ready() -> void:
 	_index_card_images()
 	if colorblind:
 		_set_colorblind(true)
-	if display_mode != "windowed" and not autotest:
-		_set_display(display_mode)
+	if fullscreen and not autotest:
+		_set_fullscreen(true)
 	if autotest:
 		if autotest_soak > 0:
 			get_tree().create_timer(autotest_soak, true, false, true).timeout.connect(func(): _autotest_finish(0, "endurance : %d partie(s), %d coups" % [autotest_games, autotest_moves]))
@@ -366,8 +359,8 @@ func _ready() -> void:
 		# Comme un joueur : tape le code dans « Jouer en ligne » puis clique sur « Rejoindre ».
 		online_code.text = autotest_online_join
 		_on_join_online()
-	elif autotest and autotest_display:
-		_check_display()
+	elif autotest and autotest_fullscreen:
+		_check_fullscreen()
 	elif autotest and autotest_tuto:
 		_show_tutorial()
 		for k in Tuto.pages(L.lang).size():
@@ -693,15 +686,7 @@ func _load_config() -> void:
 		if server_url == OLD_DEFAULT_SERVER:
 			server_url = DEFAULT_SERVER
 		local_open = bool(cfg.get_value("tock", "local_open", false))
-		# Avant la 1.6 : plein écran oui ou non (c'était le plein écran sans bordure).
-		display_mode = str(cfg.get_value("tock", "display", "borderless" if bool(cfg.get_value("tock", "fullscreen", false)) else "windowed"))
-		if not display_mode in DISPLAY_MODES:
-			display_mode = "windowed"
-		full_mode = str(cfg.get_value("tock", "full_mode", "borderless"))
-		colorblind = bool(cfg.get_value("tock", "colorblind", false))
-		discord_on = bool(cfg.get_value("tock", "discord", true))
-		if not full_mode in ["borderless", "fullscreen"]:
-			full_mode = "borderless"
+		fullscreen = bool(cfg.get_value("tock", "fullscreen", false))
 		# Avant la 1.4 : son activé ou coupé. Coupé, il le reste (volume 0) ; sinon, réglage par défaut.
 		volume = clampi(int(cfg.get_value("tock", "volume", 70 if bool(cfg.get_value("tock", "sound", true)) else 0)), 0, 100)
 		lang = str(cfg.get_value("tock", "lang", ""))
@@ -759,11 +744,9 @@ func _save_config() -> void:
 	cfg.set_value("tock", "name", player_name)
 	cfg.set_value("tock", "server", server_url)
 	cfg.set_value("tock", "local_open", local_open)
-	cfg.set_value("tock", "display", display_mode)
-	cfg.set_value("tock", "full_mode", full_mode)
 	cfg.set_value("tock", "colorblind", colorblind)
 	cfg.set_value("tock", "discord", discord_on)
-	cfg.set_value("tock", "fullscreen", display_mode != "windowed") # pour une version plus ancienne du jeu
+	cfg.set_value("tock", "fullscreen", fullscreen)
 	cfg.set_value("tock", "volume", volume)
 	cfg.set_value("tock", "sound", volume > 0) # pour une version plus ancienne du jeu
 	cfg.set_value("tock", "lang", lang)
@@ -794,8 +777,8 @@ func _parse_args() -> void:
 			lang = a.substr(7)
 		elif a == "--tuto":
 			autotest_tuto = true
-		elif a == "--check-display":
-			autotest_display = true
+		elif a == "--check-fullscreen":
+			autotest_fullscreen = true
 		elif a == "--colorblind":
 			colorblind = true
 		elif a.begins_with("--nudge-ms="):
@@ -1858,16 +1841,12 @@ func _build_options_overlay() -> void:
 		_save_config()
 		_fit_scale())
 	grid.add_child(opt_cards)
-	grid.add_child(_label("Affichage", 16))
-	opt_display = OptionButton.new()
-	opt_display.add_item("Fenêtré")
-	opt_display.add_item("Plein écran sans bordure")
-	opt_display.add_item("Plein écran")
-	opt_display.tooltip_text = "Plein écran sans bordure : passer d'une fenêtre à l'autre sans attendre.\nPlein écran : l'écran est réservé au jeu.\nF11 ou Alt+Entrée : basculer entre fenêtré et plein écran."
-	opt_display.item_selected.connect(func(idx):
-		_set_display(DISPLAY_MODES[idx])
-		_save_config())
-	grid.add_child(opt_display)
+	grid.add_child(_label("Plein écran", 16))
+	opt_full = CheckButton.new()
+	opt_full.toggled.connect(func(on):
+		if on != fullscreen:
+			_toggle_fullscreen())
+	grid.add_child(opt_full)
 	grid.add_child(_label("Mode daltonien", 16))
 	opt_colorblind = CheckButton.new()
 	opt_colorblind.tooltip_text = "Couleurs plus faciles à distinguer, et un symbole par joueur sur les pions :\nRouge ▲, Bleu ■, Jaune ●, Vert ◆."
@@ -1892,7 +1871,7 @@ func _show_options() -> void:
 	opt_volume.set_value_no_signal(volume)
 	_set_volume(volume)
 	opt_cards.select(card_size)
-	opt_display.select(DISPLAY_MODES.find(display_mode))
+	opt_full.set_pressed_no_signal(fullscreen)
 	opt_colorblind.set_pressed_no_signal(colorblind)
 	opt_discord.set_pressed_no_signal(discord_on)
 	options_overlay.visible = true
@@ -2837,7 +2816,7 @@ func _copy_text(text: String, what: String) -> void:
 
 
 func _toggle_fullscreen() -> void:
-	_set_display(full_mode if display_mode == "windowed" else "windowed")
+	_set_fullscreen(not fullscreen)
 	_save_config()
 
 
@@ -2971,21 +2950,17 @@ func _update_tuto() -> void:
 	_place_table_rules()
 
 
-func _check_display() -> void:
-	var report := func(what: String) -> String:
-		var r := "%s : mode %d, %s à %s" % [what, DisplayServer.window_get_mode(), DisplayServer.window_get_size(), DisplayServer.window_get_position()]
-		print("[autotest] ", r)
-		return r
-	var start: Vector2i = DisplayServer.window_get_size()
-	report.call("départ")
+func _check_fullscreen() -> void:
+	var start := DisplayServer.window_get_size()
+	print("[autotest] départ : %s à %s" % [start, DisplayServer.window_get_position()])
 	var ok := true
-	for m in ["borderless", "fullscreen"]:
-		_set_display(m)
+	for k in 2:
+		_set_fullscreen(true)
 		await get_tree().create_timer(1.0).timeout
-		report.call(m)
-		_set_display("windowed")
+		print("[autotest] plein écran : %s" % DisplayServer.window_get_size())
+		_set_fullscreen(false)
 		await get_tree().create_timer(1.0).timeout
-		report.call("retour en fenêtré")
+		print("[autotest] fenêtré : %s à %s" % [DisplayServer.window_get_size(), DisplayServer.window_get_position()])
 		ok = ok and DisplayServer.window_get_size() == start
 	_autotest_finish(0 if ok else 1, "fenêtre rendue à sa taille" if ok else "fenêtre pas rendue à sa taille")
 
@@ -3037,23 +3012,6 @@ func _update_discord() -> void:
 	discord.set_activity(a)
 
 
-## En sortant du plein écran, Windows laisse la fenêtre à la taille de l'écran (et parfois avec un cadre mal redessiné) :
-## on lui rend sa taille et sa place d'avant, ou celle du lancement, centrée, et toujours dans l'écran.
-func _restore_window_rect() -> void:
-	for k in 2:
-		await get_tree().process_frame
-	if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED:
-		return
-	var usable := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
-	var size := windowed_rect.size if windowed_rect.size.x > 0 else WINDOW_SIZE
-	size = Vector2i(mini(size.x, usable.size.x - 40), mini(size.y, usable.size.y - 60))
-	var pos := usable.position + (usable.size - size) / 2
-	if windowed_rect.size.x > 0 and usable.encloses(Rect2i(windowed_rect.position, size)):
-		pos = windowed_rect.position
-	DisplayServer.window_set_size(size)
-	DisplayServer.window_set_position(pos)
-
-
 ## Mode daltonien : autres couleurs des joueurs et symboles (pions, étiquettes, liste des joueurs, journal).
 func _set_colorblind(on: bool) -> void:
 	colorblind = on
@@ -3064,25 +3022,13 @@ func _set_colorblind(on: bool) -> void:
 		_render()
 
 
-## Fenêtré, plein écran sans bordure (une fenêtre de la taille de l'écran) ou plein écran exclusif.
-func _set_display(mode: String) -> void:
-	display_mode = mode
-	if mode != "windowed":
-		full_mode = mode
+func _set_fullscreen(on: bool) -> void:
+	fullscreen = on
 	if DisplayServer.get_name() != "headless":
-		var cur := DisplayServer.window_get_mode()
-		if mode != "windowed" and cur in [DisplayServer.WINDOW_MODE_WINDOWED, DisplayServer.WINDOW_MODE_MAXIMIZED]:
-			windowed_rect = Rect2i(DisplayServer.window_get_position(), DisplayServer.window_get_size())
-		var wm := DisplayServer.WINDOW_MODE_WINDOWED
-		if mode == "borderless":
-			wm = DisplayServer.WINDOW_MODE_FULLSCREEN
-		elif mode == "fullscreen":
-			wm = DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
-		DisplayServer.window_set_mode(wm)
-		if mode == "windowed" and cur != DisplayServer.WINDOW_MODE_WINDOWED:
-			_restore_window_rect()
-	if opt_display != null:
-		opt_display.select(DISPLAY_MODES.find(mode))
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
+	# Plein écran : dans les options (et touche F11).
+	if opt_full != null:
+		opt_full.set_pressed_no_signal(on)
 
 
 ## Quitte la partie (ou le salon). Sans connexion (l'hôte a fermé son jeu…), on la quitte de notre côté.
